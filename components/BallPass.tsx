@@ -18,12 +18,17 @@ const W = 960;
 const H = 600;
 const BALL_R = 9;
 const WALL_HALF = 2.5;
-const GRAVITY = 300;
-const THRUST_MAX = 640; // 힘이 100% 일 때 위로 미는 가속
-const CHARGE_UP = 1.4; // 누르고 있을 때 1초에 차오르는 힘
-const CHARGE_DOWN = 1.8; // 뗐을 때 1초에 빠지는 힘
-const SIDE_ACCEL = 420;
-const SIDE_MAX = 180;
+// 조작감: 값이 작을수록 느긋하고 덜 예민하다
+const GRAVITY = 220;
+const THRUST_MAX = 500; // 힘이 100% 일 때 위로 미는 가속 (약 44% 에서 제자리에 뜬다)
+const CHARGE_UP = 0.85; // 누르고 있을 때 1초에 차오르는 힘 (끝까지 약 1.2초)
+const CHARGE_DOWN = 1.0; // 뗐을 때 1초에 빠지는 힘
+const VY_DRAG = 1.2; // 위아래 움직임이 저절로 잦아드는 정도
+const VY_UP_MAX = 200;
+const VY_DOWN_MAX = 240;
+const SIDE_ACCEL = 280;
+const SIDE_MAX = 130;
+const SIDE_DRAG = 3.0; // A·D 를 떼면 옆으로 멈추는 빠르기
 const GOAL_R = 16;
 const BEST_KEY = 'kballpass.maze.best';
 
@@ -223,12 +228,12 @@ export default function BallPass() {
       // 힘 더하기 / 빼기
       s.thrust = clamp(s.thrust + (s.holdUp ? CHARGE_UP : -CHARGE_DOWN) * dt, 0, 1);
       s.vy += (GRAVITY - s.thrust * THRUST_MAX) * dt;
-      s.vy *= 1 - 0.5 * dt;
+      s.vy *= 1 - VY_DRAG * dt;
       const side = (s.holdRight ? 1 : 0) - (s.holdLeft ? 1 : 0);
       if (side) s.vx += side * SIDE_ACCEL * dt;
-      else s.vx *= 1 - 2.2 * dt;
+      else s.vx *= 1 - SIDE_DRAG * dt;
       s.vx = clamp(s.vx, -SIDE_MAX, SIDE_MAX);
-      s.vy = clamp(s.vy, -320, 360);
+      s.vy = clamp(s.vy, -VY_UP_MAX, VY_DOWN_MAX);
       s.x += s.vx * dt;
       s.y += s.vy * dt;
 
