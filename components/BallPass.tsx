@@ -29,17 +29,19 @@ const VY_DOWN_MAX = 240;
 const SIDE_ACCEL = 280;
 const SIDE_MAX = 130;
 const SIDE_DRAG = 3.0; // A·D 를 떼면 옆으로 멈추는 빠르기
-const GOAL_R = 16;
+const GOAL_R = 22;
+const HIT_R = BALL_R - 2; // 벽 판정은 보이는 공보다 살짝 작게 (스치는 정도는 봐준다)
+const HOVER = GRAVITY / THRUST_MAX; // 이만큼의 힘이면 제자리에 떠 있다
 const BEST_KEY = 'kballpass.maze.best';
 
 type Seg = [number, number, number, number];
 interface Level { name: string; en: string; hint: [number, number]; start: [number, number]; goal: [number, number]; walls: Seg[] }
 
-// 1스테이지는 사용자가 그린 도면을 그대로 옮긴 것
+// 1스테이지는 사용자가 그린 도면을 그대로 옮긴 것. 아래(바닥)에서 출발해 위로 올라가 왼쪽 입구로 빠져나간다
 const LEVELS: Level[] = [
   {
     name: '첫 탈출', en: 'FIRST ESCAPE', hint: [392, 410],
-    start: [74, 158], goal: [756, 530],
+    start: [756, 505], goal: [78, 158],
     walls: [
       [145, 52, 891, 52], // 위쪽 벽
       [145, 52, 145, 105], // 입구 위 막대
@@ -55,7 +57,7 @@ const LEVELS: Level[] = [
   },
   {
     name: '지그재그', en: 'ZIGZAG', hint: [500, 300],
-    start: [60, 95], goal: [210, 505],
+    start: [210, 505], goal: [62, 95],
     walls: [
       [120, 40, 880, 40],
       [120, 150, 120, 560],
@@ -70,7 +72,7 @@ const LEVELS: Level[] = [
   },
   {
     name: '기둥 숲', en: 'PILLARS', hint: [500, 470],
-    start: [50, 515], goal: [845, 525],
+    start: [845, 525], goal: [52, 512],
     walls: [
       [100, 30, 900, 30],
       [100, 30, 100, 450],
@@ -123,7 +125,7 @@ function segDist(px: number, py: number, [x1, y1, x2, y2]: Seg) {
 function freshState(level: number): GameState {
   const [x, y] = LEVELS[level].start;
   return {
-    level, phase: 'ready', x, y, vx: 0, vy: 0, thrust: 0,
+    level, phase: 'ready', x, y, vx: 0, vy: 0, thrust: HOVER, // 처음엔 제자리에 뜰 만큼 힘을 채워 두고 출발
     holdUp: false, holdLeft: false, holdRight: false,
     startedAt: 0, elapsed: 0, trail: [{ x, y }], lastTrail: [], particles: [],
   };
@@ -246,8 +248,8 @@ export default function BallPass() {
       }
 
       // 벽 · 화면 끝에 닿으면 아웃, 출구에 닿으면 성공
-      const hitWall = lv.walls.some((w) => segDist(s.x, s.y, w) <= BALL_R + WALL_HALF);
-      const out = s.x < BALL_R || s.x > W - BALL_R || s.y < BALL_R || s.y > H - BALL_R;
+      const hitWall = lv.walls.some((w) => segDist(s.x, s.y, w) <= HIT_R + WALL_HALF);
+      const out = s.x < HIT_R || s.x > W - HIT_R || s.y < HIT_R || s.y > H - HIT_R;
       if (hitWall || out) crash();
       else if (Math.hypot(s.x - lv.goal[0], s.y - lv.goal[1]) <= GOAL_R + BALL_R * 0.4) clear();
     } else if (s.phase === 'crash' || s.phase === 'clear') {
