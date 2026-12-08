@@ -6,7 +6,7 @@ import {
 } from 'react';
 
 /* ---------------------------------------------------------------
-   K-차지샷: 미로 탈출
+   K-볼패스(K-BallPass): 미로 탈출
    - 스페이스바를 누르고 있으면 위로 미는 힘(차지)이 점점 세지고,
      떼면 그 힘이 서서히 빠지면서 중력에 끌려 내려온다.
    - A / D 로 좌우로 움직인다.
@@ -25,7 +25,7 @@ const CHARGE_DOWN = 1.8; // 뗐을 때 1초에 빠지는 힘
 const SIDE_ACCEL = 420;
 const SIDE_MAX = 180;
 const GOAL_R = 16;
-const BEST_KEY = 'kchargeshot.maze.best';
+const BEST_KEY = 'kballpass.maze.best';
 
 type Seg = [number, number, number, number];
 interface Level { name: string; en: string; hint: [number, number]; start: [number, number]; goal: [number, number]; walls: Seg[] }
@@ -132,7 +132,7 @@ function loadBest(): (number | null)[] {
   return LEVELS.map(() => null);
 }
 
-export default function ChargeShot() {
+export default function BallPass() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const logoRef = useRef<HTMLSpanElement>(null);
   const gaugeRef = useRef<HTMLDivElement>(null);
@@ -505,13 +505,13 @@ export default function ChargeShot() {
         <div>
           <p className="mb-2 font-mono text-[11px] tracking-[0.3em] text-ink-3">HOLD · CHARGE · ESCAPE</p>
           <h1 className="font-display text-[40px] sm:text-[56px]">
-            <span ref={logoRef} className="logo" data-live="false" role="img" aria-label="K-CHARGE SHOT">
-              <span className="logo-base" aria-hidden>K-CHARGE SHOT</span>
-              <span className="logo-fill" aria-hidden>K-CHARGE SHOT</span>
+            <span ref={logoRef} className="logo" data-live="false" role="img" aria-label="K-BallPass">
+              <span className="logo-base" aria-hidden>K-BallPass</span>
+              <span className="logo-fill" aria-hidden>K-BallPass</span>
               <span className="logo-bar" aria-hidden />
             </span>
           </h1>
-          <p className="mt-4 text-sm text-ink-2">K-차지샷 · 힘을 모았다 뺐다 하며 벽에 닿지 않고 미로를 빠져나가세요!</p>
+          <p className="mt-4 text-sm text-ink-2">K-볼패스 · 힘을 모았다 뺐다 하며 벽에 닿지 않고 미로를 빠져나가세요!</p>
         </div>
         <dl className="grid grid-cols-3 gap-2 text-center">
           <Stat label="시간" en="TIME"><span ref={timeRef} className="text-amber">0.00초</span></Stat>

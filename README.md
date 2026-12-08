@@ -1,4 +1,6 @@
-# K-차지샷 (K-CHARGE SHOT)
+# K-볼패스 (K-BallPass)
+
+배포: https://k-ballpass.vercel.app
 
 힘을 모았다 뺐다 하며 공을 위아래로, 좌우로 움직여 벽에 닿지 않고 미로를 빠져나가는 웹게임.
 
@@ -18,4 +20,4 @@ npm run dev        # http://localhost:3300
 npm run build      # 정적 파일이 out/ 에 생긴다
 ```
 
-하위 경로(예: GitHub Pages 의 `/K-ChargeShot/`)에 올릴 땐 `NEXT_PUBLIC_BASE_PATH=/K-ChargeShot` 를 주고 빌드한다.
+하위 경로(예: GitHub Pages 의 `/k-BallPass/`)에 올릴 땐 `NEXT_PUBLIC_BASE_PATH=/k-BallPass` 를 주고 빌드한다.

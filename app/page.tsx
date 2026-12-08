@@ -1,5 +1,5 @@
-import ChargeShot from '@/components/ChargeShot';
+import BallPass from '@/components/BallPass';
 
 export default function Page() {
-  return <ChargeShot />;
+  return <BallPass />;
 }
