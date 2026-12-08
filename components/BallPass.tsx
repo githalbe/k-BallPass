@@ -18,12 +18,12 @@ const W = 960;
 const H = 600;
 const BALL_R = 9;
 const WALL_HALF = 2.5;
-// 조작감: 값이 작을수록 느긋하고 덜 예민하다
-const GRAVITY = 220;
-const THRUST_MAX = 500; // 힘이 100% 일 때 위로 미는 가속 (약 44% 에서 제자리에 뜬다)
-const CHARGE_UP = 2.0; // 누르고 있을 때 1초에 차오르는 힘 (누르자마자 바로 반응)
-const CHARGE_DOWN = 2.2; // 뗐을 때 1초에 빠지는 힘 (떼자마자 바로 반응)
-const VY_DRAG = 1.2; // 위아래 움직임이 저절로 잦아드는 정도
+// 조작감: 힘(가속)은 세게, 속도는 빨리 잦아들게 해서 키에 바로 반응하되 너무 빨라지지 않게 한다
+const GRAVITY = 420;
+const THRUST_MAX = 950; // 힘이 100% 일 때 위로 미는 가속 (약 44% 에서 제자리에 뜬다)
+const CHARGE_UP = 7; // 누르면 거의 바로 힘이 찬다
+const CHARGE_DOWN = 7; // 떼면 거의 바로 힘이 빠진다
+const VY_DRAG = 3.0; // 힘은 세게, 대신 위아래 속도는 빨리 잦아들게 (반응은 빠르고 최고 속도는 낮게)
 const VY_UP_MAX = 200;
 const VY_DOWN_MAX = 240;
 const SIDE_ACCEL = 1000; // A·D 를 누르면 약 0.15초 만에 최고 속도
