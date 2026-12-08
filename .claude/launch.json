@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "chargeshot-out",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "3300", "-d", "out"],
+      "port": 3300
+    }
+  ]
+}
