@@ -33,15 +33,86 @@ const SIDE_DRAG = 5.0; // A·D 를 떼면 옆으로 멈추는 빠르기
 const GOAL_R = 22;
 const HIT_R = BALL_R - 2; // 벽 판정은 보이는 공보다 살짝 작게 (스치는 정도는 봐준다)
 const HOVER = GRAVITY / THRUST_MAX; // 이만큼의 힘이면 제자리에 떠 있다
-const BEST_KEY = 'kballpass.maze.best';
+const BEST_KEY = 'kballpass.best.v2'; // 익히기 스테이지가 앞에 붙으며 순서가 바뀌어 새 이름으로 저장
 
 type Seg = [number, number, number, number];
-interface Level { name: string; en: string; hint: [number, number]; start: [number, number]; goal: [number, number]; walls: Seg[] }
+interface Level {
+  name: string;
+  en: string;
+  kind: 'practice' | 'challenge';
+  tip: string; // 시작 전 안내 첫 줄
+  hint: [number, number]; // 안내 상자 위치
+  start: [number, number];
+  goal: [number, number]; // 출구 표시 · 성공 불꽃 위치
+  zone?: [number, number, number, number]; // 있으면 이 네모(x, y, 너비, 높이)에 들어가면 탈출 성공
+  walls: Seg[];
+}
+
+// 둥근 벽: 중심 (cx, cy), 반지름 r 인 원을 a0 → a1 (라디안) 만큼 짧은 선으로 이어 만든다
+function arc(cx: number, cy: number, r: number, a0: number, a1: number, n = 10): Seg[] {
+  const out: Seg[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = a0 + ((a1 - a0) * i) / n;
+    const q = a0 + ((a1 - a0) * (i + 1)) / n;
+    out.push([cx + r * Math.cos(p), cy + r * Math.sin(p), cx + r * Math.cos(q), cy + r * Math.sin(q)]);
+  }
+  return out;
+}
+
+const PI = Math.PI;
 
 // 1스테이지는 사용자가 그린 도면을 그대로 옮긴 것. 아래(바닥)에서 출발해 위로 올라가 왼쪽 입구로 빠져나간다
 const LEVELS: Level[] = [
+  // ---- 익히기: 사용자가 그린 네 가지 꺾인 통로. 통로를 넓게(약 150) 잡아 한 가지 동작만 익힌다 ----
   {
-    name: '첫 탈출', en: 'FIRST ESCAPE', hint: [392, 410],
+    name: '익히기 1', en: 'UP & LEFT', kind: 'practice',
+    tip: '스페이스를 꾹 눌러 올라간 뒤, A 로 왼쪽 출구로!',
+    hint: [300, 450], start: [635, 515], goal: [200, 195], zone: [150, 125, 100, 140],
+    walls: [
+      [710, 560, 710, 120], // 오른쪽 바깥 벽
+      [250, 120, 710, 120], // 천장
+      [560, 560, 560, 270], // 올라가는 통로 왼쪽 벽
+      [250, 270, 560, 270], // 왼쪽 통로 바닥
+    ],
+  },
+  {
+    name: '익히기 2', en: 'CURVE RIGHT', kind: 'practice',
+    tip: '위로 올라가다가 D 로 둥근 길을 따라 오른쪽으로!',
+    hint: [740, 450], start: [455, 515], goal: [870, 185], zone: [820, 115, 100, 140],
+    walls: [
+      [380, 560, 380, 260], // 왼쪽 바깥 벽
+      ...arc(530, 260, 150, PI, PI * 1.5, 14), // 바깥 둥근 모서리
+      [530, 110, 820, 110], // 천장
+      [530, 560, 530, 330], // 오른쪽 안쪽 벽
+      ...arc(600, 330, 70, PI, PI * 1.5, 8), // 안쪽 둥근 모서리
+      [600, 260, 820, 260], // 오른쪽 통로 바닥
+    ],
+  },
+  {
+    name: '익히기 3', en: 'DOWN & LEFT', kind: 'practice',
+    tip: '↓ 키(또는 S)로 출발해 내려가요 · 바닥 전에 스페이스로 멈추고 A 로 왼쪽!',
+    hint: [300, 200], start: [635, 100], goal: [150, 465], zone: [100, 395, 100, 140],
+    walls: [
+      [710, 60, 710, 540], // 오른쪽 바깥 벽
+      [200, 540, 710, 540], // 바닥
+      [560, 60, 560, 390], // 내려가는 통로 왼쪽 벽
+      [200, 390, 560, 390], // 왼쪽 통로 천장
+    ],
+  },
+  {
+    name: '익히기 4', en: 'LEFT & DOWN', kind: 'practice',
+    tip: '살짝씩 눌러 떠 있으면서 A 로 왼쪽, 그다음 힘을 빼고 아래로!',
+    hint: [690, 450], start: [800, 195], goal: [375, 575], zone: [305, 548, 140, 52],
+    walls: [
+      [300, 120, 860, 120], // 천장
+      [300, 120, 300, 560], // 내려가는 통로 왼쪽 벽
+      [450, 270, 860, 270], // 오른쪽 통로 바닥
+      [450, 270, 450, 560], // 내려가는 통로 오른쪽 벽
+    ],
+  },
+  // ---- 도전 ----
+  {
+    name: '첫 탈출', en: 'FIRST ESCAPE', kind: 'challenge', tip: '스페이스 꾹 → 위로 · A ← · → D', hint: [392, 410],
     start: [756, 505], goal: [78, 158],
     walls: [
       [145, 52, 891, 52], // 위쪽 벽
@@ -57,7 +128,7 @@ const LEVELS: Level[] = [
     ],
   },
   {
-    name: '지그재그', en: 'ZIGZAG', hint: [500, 300],
+    name: '지그재그', en: 'ZIGZAG', kind: 'challenge', tip: '스페이스 꾹 → 위로 · A ← · → D', hint: [500, 300],
     start: [210, 505], goal: [62, 95],
     walls: [
       [120, 40, 880, 40],
@@ -72,7 +143,7 @@ const LEVELS: Level[] = [
     ],
   },
   {
-    name: '기둥 숲', en: 'PILLARS', hint: [500, 470],
+    name: '기둥 숲', en: 'PILLARS', kind: 'challenge', tip: '스페이스 꾹 → 위로 · A ← · → D', hint: [500, 470],
     start: [845, 525], goal: [52, 512],
     walls: [
       [100, 30, 900, 30],
@@ -88,9 +159,10 @@ const LEVELS: Level[] = [
     ],
   },
 ];
+const PRACTICE_COUNT = LEVELS.filter((l) => l.kind === 'practice').length;
 
 type Phase = 'ready' | 'play' | 'crash' | 'clear';
-type Dir = 'up' | 'left' | 'right';
+type Dir = 'up' | 'left' | 'right' | 'down'; // down 은 힘을 주지 않고 출발만 시킨다
 
 interface Vec { x: number; y: number }
 interface Particle extends Vec { vx: number; vy: number; life: number; max: number; color: string; size: number }
@@ -252,7 +324,9 @@ export default function BallPass() {
       const hitWall = lv.walls.some((w) => segDist(s.x, s.y, w) <= HIT_R + WALL_HALF);
       const out = s.x < HIT_R || s.x > W - HIT_R || s.y < HIT_R || s.y > H - HIT_R;
       if (hitWall || out) crash();
-      else if (Math.hypot(s.x - lv.goal[0], s.y - lv.goal[1]) <= GOAL_R + BALL_R * 0.4) clear();
+      else if (lv.zone
+        ? s.x >= lv.zone[0] && s.x <= lv.zone[0] + lv.zone[2] && s.y >= lv.zone[1] && s.y <= lv.zone[1] + lv.zone[3]
+        : Math.hypot(s.x - lv.goal[0], s.y - lv.goal[1]) <= GOAL_R + BALL_R * 0.4) clear();
     } else if (s.phase === 'crash' || s.phase === 'clear') {
       s.thrust = Math.max(0, s.thrust - CHARGE_DOWN * dt);
     }
@@ -327,15 +401,28 @@ export default function BallPass() {
     ctx.shadowColor = 'rgba(163,230,53,0.7)';
     ctx.shadowBlur = 18;
     ctx.strokeStyle = '#A3E635';
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(gx, gy, GOAL_R * pulse, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = 'rgba(163,230,53,0.25)';
-    ctx.beginPath(); ctx.arc(gx, gy, GOAL_R * 0.6, 0, Math.PI * 2); ctx.fill();
+    if (lv.zone) {
+      // 통로 끝의 출구 칸: 여기로 빠져나가면 성공
+      const [zx, zy, zw, zh] = lv.zone;
+      ctx.fillStyle = `rgba(163,230,53,${0.12 + Math.sin(t * 4) * 0.05})`;
+      ctx.fillRect(zx, zy, zw, zh);
+      ctx.setLineDash([6, 6]);
+      ctx.lineDashOffset = -t * 20;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(zx, zy, zw, zh);
+      ctx.setLineDash([]);
+    } else {
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(gx, gy, GOAL_R * pulse, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(163,230,53,0.25)';
+      ctx.beginPath(); ctx.arc(gx, gy, GOAL_R * 0.6, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.restore();
     ctx.fillStyle = '#A3E635';
     ctx.font = `600 ${11 * fs}px ${font}`;
     ctx.textAlign = 'center';
-    ctx.fillText('출구 EXIT', gx, gy - GOAL_R - 8);
+    if (lv.zone) ctx.fillText('출구 EXIT', lv.zone[0] + lv.zone[2] / 2, lv.zone[1] + lv.zone[3] / 2 + 4);
+    else ctx.fillText('출구 EXIT', gx, gy - GOAL_R - 8);
 
     // 출발점
     const [sx, sy] = lv.start;
@@ -376,26 +463,35 @@ export default function BallPass() {
     ctx.textAlign = 'right';
     ctx.fillStyle = 'rgba(170,180,203,0.7)';
     ctx.font = `600 ${12 * fs}px ${font}`;
-    ctx.fillText(`STAGE ${s.level + 1} · ${lv.name}`, W - 14, H - 14);
+    ctx.fillText(lv.kind === 'practice' ? `PRACTICE · ${lv.name}` : `STAGE ${s.level + 1 - PRACTICE_COUNT} · ${lv.name}`, W - 14, H - 14);
 
     // 시작 안내
     if (s.phase === 'ready') {
       const [hx, hy0] = lv.hint;
-      const hy = hy0 - 8 * fs;
-      const bw = 330 * fs, bh = 66 * fs;
+      const sub = '누를수록 힘이 차고, 떼면 빠져요 · 벽에 닿으면 게임 아웃';
+      // 글자가 화면보다 길면 글자 크기를 줄여 상자 안에 맞춘다
+      let big = 19 * fs, small = 12 * fs;
+      ctx.font = `${big}px ${font}`;
+      const w1 = ctx.measureText(lv.tip).width;
+      ctx.font = `600 ${small}px ${font}`;
+      const w2 = ctx.measureText(sub).width;
+      const k = Math.min(1, (W - 60) / Math.max(w1, w2));
+      big *= k; small *= k;
+      const bw = Math.max(w1, w2) * k + 40, bh = big + small + 34;
       const bx = clamp(hx - bw / 2, 10, W - bw - 10);
-      ctx.fillStyle = 'rgba(7,10,18,0.78)';
-      roundRect(ctx, bx, hy - 30 * fs, bw, bh, 12);
+      const by = clamp(hy0 - bh / 2, 10, H - bh - 10);
+      ctx.fillStyle = 'rgba(7,10,18,0.8)';
+      roundRect(ctx, bx, by, bw, bh, 12);
       ctx.fill();
       const cx = bx + bw / 2;
       ctx.globalAlpha = 0.7 + Math.sin(t * 4) * 0.25;
       ctx.textAlign = 'center';
       ctx.fillStyle = '#EEF2FA';
-      ctx.font = `${20 * fs}px ${font}`;
-      ctx.fillText('스페이스 꾹 → 위로 · A ← · → D', cx, hy);
-      ctx.font = `600 ${12 * fs}px ${font}`;
+      ctx.font = `${big}px ${font}`;
+      ctx.fillText(lv.tip, cx, by + 14 + big * 0.85);
+      ctx.font = `600 ${small}px ${font}`;
       ctx.fillStyle = '#AAB4CB';
-      ctx.fillText('누를수록 힘이 차고, 떼면 빠져요 · 벽에 닿으면 게임 아웃', cx, hy + 24 * fs);
+      ctx.fillText(sub, cx, by + bh - 14);
       ctx.globalAlpha = 1;
     }
   }, []);
@@ -463,7 +559,8 @@ export default function BallPass() {
     const map = (code: string): Dir | null =>
       code === 'Space' || code === 'ArrowUp' || code === 'KeyW' ? 'up'
         : code === 'KeyA' || code === 'ArrowLeft' ? 'left'
-          : code === 'KeyD' || code === 'ArrowRight' ? 'right' : null;
+          : code === 'KeyD' || code === 'ArrowRight' ? 'right'
+            : code === 'KeyS' || code === 'ArrowDown' ? 'down' : null;
     const down = (e: KeyboardEvent) => {
       const phase = st.current.phase;
       if (e.code === 'KeyR' || (e.code === 'Enter' && phase === 'crash')) { e.preventDefault(); restart(); return; }
@@ -529,18 +626,26 @@ export default function BallPass() {
       </header>
 
       <nav className="flex flex-wrap items-center gap-2" aria-label="스테이지 고르기">
-        {LEVELS.map((lv, i) => (
-          <button
-            key={lv.en}
-            type="button"
-            onClick={(e) => { restart(i); e.currentTarget.blur(); }}
-            onKeyDown={(e) => { if (e.code === 'Space') e.preventDefault(); }}
-            onKeyUp={(e) => { if (e.code === 'Space') e.preventDefault(); }}
-            className={`rounded-full border px-3 py-1.5 text-sm transition ${i === hud.level ? 'border-cyan bg-cyan/10 text-ink' : 'border-line bg-panel text-ink-3 hover:text-ink'}`}
-          >
-            {i + 1}. {lv.name} <span className="font-mono text-[11px] opacity-70">{lv.en}</span>
-            {hud.best[i] !== null && <span className="ml-1 text-lime">✓</span>}
-          </button>
+        {(['practice', 'challenge'] as const).map((kind) => (
+          <div key={kind} className="flex flex-wrap items-center gap-1.5">
+            <span className={`mr-0.5 text-xs ${kind === 'practice' ? 'text-lime' : 'text-amber'}`}>
+              {kind === 'practice' ? '익히기' : '도전'} <span className="font-mono text-[10px] opacity-70">{kind === 'practice' ? 'PRACTICE' : 'CHALLENGE'}</span>
+            </span>
+            {LEVELS.map((lv, i) => lv.kind !== kind ? null : (
+              <button
+                key={lv.en}
+                type="button"
+                title={`${lv.name} · ${lv.en}`}
+                onClick={(e) => { restart(i); e.currentTarget.blur(); }}
+                onKeyDown={(e) => { if (e.code === 'Space') e.preventDefault(); }}
+                onKeyUp={(e) => { if (e.code === 'Space') e.preventDefault(); }}
+                className={`rounded-full border px-3 py-1.5 text-sm transition ${i === hud.level ? 'border-cyan bg-cyan/10 text-ink' : 'border-line bg-panel text-ink-3 hover:text-ink'}`}
+              >
+                {kind === 'practice' ? i + 1 : `${i + 1 - PRACTICE_COUNT}. ${lv.name}`}
+                {hud.best[i] !== null && <span className="ml-1 text-lime">✓</span>}
+              </button>
+            ))}
+          </div>
         ))}
         <div className="ml-auto flex min-w-[220px] flex-1 items-center gap-2 sm:max-w-xs">
           <span className="font-mono text-[11px] text-ink-3">POWER</span>
@@ -577,7 +682,7 @@ export default function BallPass() {
                   <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-5">
                     <button type="button" onClick={() => restart()} className="rounded-xl border border-line px-3 py-2.5 text-sm text-ink-2 transition hover:text-ink">다시 R</button>
                     <button type="button" onClick={nextLevel} className="rounded-xl bg-gradient-to-r from-cyan via-lime to-amber px-3 py-2.5 font-display text-ground transition hover:brightness-110 active:scale-[0.98]">
-                      {lastLevel ? '처음부터' : '다음 스테이지'}
+                      {lastLevel ? '처음부터' : hud.level === PRACTICE_COUNT - 1 ? '도전 시작!' : '다음 스테이지'}
                     </button>
                   </div>
                   <p className="mt-2 text-xs text-ink-3">Enter · N</p>
@@ -595,7 +700,7 @@ export default function BallPass() {
       </div>
 
       <footer className="mt-auto pt-2 text-center text-xs text-ink-3">
-        스페이스바(↑, W) 누르고 있기: 위로 미는 힘이 차오름 · 떼기: 힘이 빠지며 내려감 · A / D: 왼쪽 / 오른쪽 · R: 다시
+        스페이스바(↑, W) 누르고 있기: 위로 미는 힘이 차오름 · 떼기: 힘이 빠지며 내려감 · A / D: 왼쪽 / 오른쪽 · ↓ / S: 힘 없이 출발 · R: 다시
       </footer>
     </main>
   );
