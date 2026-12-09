@@ -90,7 +90,7 @@ const LEVELS: Level[] = [
   },
   {
     name: '익히기 3', en: 'DOWN & LEFT', kind: 'practice',
-    tip: '↓ 키(또는 S)로 출발해 내려가요 · 바닥 전에 스페이스로 멈추고 A 로 왼쪽!',
+    tip: '↓ 키(S · ▼ 출발)로 내려가요 · 바닥 전에 스페이스로 멈추고 A 로 왼쪽!',
     hint: [300, 200], start: [635, 100], goal: [150, 465], zone: [100, 395, 100, 140],
     walls: [
       [710, 60, 710, 540], // 오른쪽 바깥 벽
@@ -694,9 +694,13 @@ export default function BallPass() {
       </section>
 
       <div className="grid grid-cols-[1fr_1.4fr_1fr] gap-3">
-        <PadButton label="왼쪽 A" {...pad('left')}>◀<small>A</small></PadButton>
-        <PadButton label="위로 힘 SPACE" {...pad('up')} big>▲ 힘<small>SPACE</small></PadButton>
-        <PadButton label="오른쪽 D" {...pad('right')}>▶<small>D</small></PadButton>
+        <PadButton label="왼쪽 A" {...pad('left')} height="h-full">◀<small>A</small></PadButton>
+        <div className="flex flex-col gap-2">
+          <PadButton label="위로 힘 SPACE" {...pad('up')} big>▲ 힘<small>SPACE</small></PadButton>
+          {/* 힘을 주지 않고 출발만 시킨다 (익히기 3처럼 내려가며 시작할 때) */}
+          <PadButton label="힘 없이 아래로 출발 S" {...pad('down')} height="h-11" row>▼ 출발<small>S</small></PadButton>
+        </div>
+        <PadButton label="오른쪽 D" {...pad('right')} height="h-full">▶<small>D</small></PadButton>
       </div>
 
       <footer className="mt-auto pt-2 text-center text-xs text-ink-3">
@@ -715,9 +719,11 @@ function Stat({ label, en, children }: { label: string; en: string; children: Re
   );
 }
 
-function PadButton({ label, big, children, onPointerDown, onPointerUp, onPointerCancel }: {
+function PadButton({ label, big, row, height = 'h-20', children, onPointerDown, onPointerUp, onPointerCancel }: {
   label: string;
   big?: boolean;
+  row?: boolean; // 글자와 키 이름을 한 줄로 (낮은 버튼용)
+  height?: string;
   children: ReactNode;
   onPointerDown: (e: RPointerEvent<HTMLButtonElement>) => void;
   onPointerUp: () => void;
@@ -732,7 +738,7 @@ function PadButton({ label, big, children, onPointerDown, onPointerUp, onPointer
       onPointerCancel={onPointerCancel}
       onContextMenu={(e: RMouseEvent) => e.preventDefault()}
       onKeyDown={(e: RKeyboardEvent) => { if (e.code === 'Space' || e.code === 'Enter') e.preventDefault(); }}
-      className={`flex h-20 touch-none select-none flex-col items-center justify-center gap-0.5 rounded-2xl border border-line bg-panel font-display text-ink transition active:border-amber active:bg-panel-2 active:text-amber [&_small]:font-mono [&_small]:text-[11px] [&_small]:text-ink-3 ${big ? 'text-2xl' : 'text-xl'}`}
+      className={`flex ${height} ${row ? 'flex-row gap-2 text-base' : 'flex-col gap-0.5'} touch-none select-none items-center justify-center rounded-2xl border border-line bg-panel font-display text-ink transition active:border-amber active:bg-panel-2 active:text-amber [&_small]:font-mono [&_small]:text-[11px] [&_small]:text-ink-3 ${row ? '' : big ? 'text-2xl' : 'text-xl'}`}
     >
       {children}
     </button>
