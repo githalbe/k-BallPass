@@ -31,6 +31,7 @@ const SIDE_TURN = 2400; // 반대 방향으로 가던 중 A·D 를 누르면 더
 const SIDE_MAX = 150;
 const SIDE_DRAG = 5.0; // A·D 를 떼면 옆으로 멈추는 빠르기
 const GOAL_R = 22;
+const DOT_R = 17; // 숫자 동그라미 반지름
 const HIT_R = BALL_R - 2; // 벽 판정은 보이는 공보다 살짝 작게 (스치는 정도는 봐준다)
 const HOVER = GRAVITY / THRUST_MAX; // 이만큼의 힘이면 제자리에 떠 있다
 const BEST_KEY = 'kballpass.best.v2'; // 익히기 스테이지가 앞에 붙으며 순서가 바뀌어 새 이름으로 저장
@@ -46,6 +47,8 @@ interface Level {
   goal: [number, number]; // 출구 표시 · 성공 불꽃 위치
   zone?: [number, number, number, number]; // 있으면 이 네모(x, y, 너비, 높이)에 들어가면 탈출 성공
   walls: Seg[];
+  dots?: [number, number][]; // 순서대로 먹어야 하는 숫자 ①②③ … 다 먹어야 출구가 열린다
+  blocks?: [number, number, number, number][]; // 체크무늬 장애물 (x, y, 너비, 높이): 닿으면 아웃
 }
 
 // 둥근 벽: 중심 (cx, cy), 반지름 r 인 원을 a0 → a1 (라디안) 만큼 짧은 선으로 이어 만든다
@@ -156,6 +159,30 @@ const LEVELS: Level[] = [
       [830, 330, 900, 330], // 출발 위 선반을 짧게: 기둥과의 틈 90 → 130
     ],
   },
+  {
+    // 사용자가 그린 도면: 아래 S 에서 출발해 ①②③ 을 차례로 먹고 오른쪽 출구로
+    name: '숫자 먹기', en: 'NUMBERS', kind: 'challenge',
+    tip: '①→②→③ 차례로 먹고 출구로! 장애물에도 닿으면 아웃',
+    hint: [450, 455], start: [175, 530], goal: [845, 395], zone: [770, 335, 150, 120],
+    dots: [[211, 131], [427, 270], [667, 485]],
+    blocks: [[524, 265, 30, 45]],
+    walls: [
+      [120, 44, 338, 44], // ① 칸 천장
+      [120, 44, 120, 575], // 왼쪽 바깥 벽
+      [120, 575, 338, 575], // 출발점 바닥
+      [338, 575, 338, 329], // 왼쪽 통로 오른쪽 벽
+      [230, 367, 338, 367], // 왼쪽 통로에 튀어나온 막대
+      [338, 329, 562, 329], // ② 통로 바닥
+      [562, 329, 562, 542], // ③ 칸 왼쪽 벽
+      [562, 542, 766, 542], // ③ 칸 바닥
+      [766, 542, 766, 458], // 출구 아래 벽
+      [766, 332, 766, 40], // 출구 위 벽
+      [766, 40, 554, 40], // 오른쪽 위 천장
+      [554, 40, 554, 162], // 가운데 위로 솟은 칸
+      [554, 162, 338, 162], // ② 통로 천장
+      [338, 162, 338, 44],
+    ],
+  },
 ];
 const PRACTICE_COUNT = LEVELS.filter((l) => l.kind === 'practice').length;
 
@@ -175,6 +202,7 @@ interface GameState {
   trail: Vec[];
   lastTrail: Vec[];
   particles: Particle[];
+  got: number; // 먹은 숫자 개수
 }
 
 interface Hud { level: number; phase: Phase; time: number; tries: number; best: (number | null)[]; newBest: boolean }
@@ -198,7 +226,7 @@ function freshState(level: number): GameState {
   return {
     level, phase: 'ready', x, y, vx: 0, vy: 0, thrust: HOVER, // 처음엔 제자리에 뜰 만큼 힘을 채워 두고 출발
     holdUp: false, holdLeft: false, holdRight: false,
-    startedAt: 0, elapsed: 0, trail: [{ x, y }], lastTrail: [], particles: [],
+    startedAt: 0, elapsed: 0, trail: [{ x, y }], lastTrail: [], particles: [], got: 0,
   };
 }
 
@@ -319,12 +347,20 @@ export default function BallPass() {
       }
 
       // 벽 · 화면 끝에 닿으면 아웃, 출구에 닿으면 성공
-      const hitWall = lv.walls.some((w) => segDist(s.x, s.y, w) <= HIT_R + WALL_HALF);
+      const hitWall = lv.walls.some((w) => segDist(s.x, s.y, w) <= HIT_R + WALL_HALF)
+        || (lv.blocks ?? []).some(([bx, by, bw, bh]) => Math.hypot(s.x - clamp(s.x, bx, bx + bw), s.y - clamp(s.y, by, by + bh)) <= HIT_R);
       const out = s.x < HIT_R || s.x > W - HIT_R || s.y < HIT_R || s.y > H - HIT_R;
+      // 다음 차례 숫자만 먹을 수 있다
+      const dots = lv.dots ?? [];
+      const nd = dots[s.got];
+      if (nd && Math.hypot(s.x - nd[0], s.y - nd[1]) <= DOT_R + BALL_R) {
+        s.got += 1;
+        burst(nd[0], nd[1], ['#FACC15', '#FDE68A', '#EEF2FA'], 24);
+      }
       if (hitWall || out) crash();
-      else if (lv.zone
+      else if (s.got >= dots.length && (lv.zone
         ? s.x >= lv.zone[0] && s.x <= lv.zone[0] + lv.zone[2] && s.y >= lv.zone[1] && s.y <= lv.zone[1] + lv.zone[3]
-        : Math.hypot(s.x - lv.goal[0], s.y - lv.goal[1]) <= GOAL_R + BALL_R * 0.4) clear();
+        : Math.hypot(s.x - lv.goal[0], s.y - lv.goal[1]) <= GOAL_R + BALL_R * 0.4)) clear();
     } else if (s.phase === 'crash' || s.phase === 'clear') {
       s.thrust = Math.max(0, s.thrust - CHARGE_DOWN * dt);
     }
@@ -392,6 +428,42 @@ export default function BallPass() {
     ctx.stroke();
     ctx.restore();
 
+    // 체크무늬 장애물
+    for (const [bx, by, bw, bh] of lv.blocks ?? []) {
+      const c = bw / 2;
+      ctx.save();
+      ctx.shadowColor = 'rgba(244,63,94,0.6)';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#0A1022';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.restore();
+      ctx.fillStyle = '#F43F5E';
+      for (let r = 0; r * c < bh - 0.5; r++) for (let k = 0; k < 2; k++) {
+        if ((r + k) % 2 === 0) ctx.fillRect(bx + k * c, by + r * c, c, Math.min(c, bh - r * c));
+      }
+      ctx.strokeStyle = '#F43F5E';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(bx, by, bw, bh);
+    }
+
+    // 숫자: 다음 차례는 반짝이고, 먹은 것은 흐리게 체크
+    (lv.dots ?? []).forEach(([dx, dy], i) => {
+      const eaten = i < s.got, next = i === s.got;
+      ctx.save();
+      ctx.globalAlpha = eaten ? 0.25 : next ? 1 : 0.55;
+      if (next) { ctx.shadowColor = 'rgba(250,204,21,0.8)'; ctx.shadowBlur = 16; }
+      ctx.fillStyle = eaten ? '#3A4560' : next ? '#FACC15' : '#AAB4CB';
+      ctx.beginPath(); ctx.arc(dx, dy, DOT_R * (next ? 1 + Math.sin(t * 5) * 0.08 : 1), 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.globalAlpha = eaten ? 0.4 : 1;
+      ctx.fillStyle = '#0A1022';
+      ctx.font = `bold ${17}px ${font}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(eaten ? '✓' : String(i + 1), dx, dy + 6);
+      ctx.globalAlpha = 1;
+    });
+    const locked = s.got < (lv.dots?.length ?? 0);
+
     // 출구
     const [gx, gy] = lv.goal;
     const pulse = 1 + Math.sin(t * 4) * 0.08;
@@ -399,6 +471,7 @@ export default function BallPass() {
     ctx.shadowColor = 'rgba(163,230,53,0.7)';
     ctx.shadowBlur = 18;
     ctx.strokeStyle = '#A3E635';
+    if (locked) ctx.globalAlpha = 0.35;
     if (lv.zone) {
       // 통로 끝의 출구 칸: 여기로 빠져나가면 성공
       const [zx, zy, zw, zh] = lv.zone;
@@ -421,6 +494,11 @@ export default function BallPass() {
     ctx.textAlign = 'center';
     if (lv.zone) ctx.fillText('출구 EXIT', lv.zone[0] + lv.zone[2] / 2, lv.zone[1] + lv.zone[3] / 2 + 4);
     else ctx.fillText('출구 EXIT', gx, gy - GOAL_R - 8);
+    if (locked && lv.zone) {
+      ctx.font = `600 ${10 * fs}px ${font}`;
+      ctx.fillText(`🔒 숫자 ${s.got}/${lv.dots!.length}`, lv.zone[0] + lv.zone[2] / 2, lv.zone[1] + lv.zone[3] / 2 + 4 + 16 * fs);
+    }
+    ctx.globalAlpha = 1;
 
     // 출발점
     const [sx, sy] = lv.start;
@@ -666,7 +744,7 @@ export default function BallPass() {
               {hud.phase === 'crash' ? (
                 <>
                   <p className="font-display text-3xl text-rose sm:text-5xl">GAME OUT</p>
-                  <p className="mt-1 text-sm text-ink-2 sm:mt-2">벽에 부딪혔어요! · {fmt(hud.time)} 버팀</p>
+                  <p className="mt-1 text-sm text-ink-2 sm:mt-2">벽이나 장애물에 부딪혔어요! · {fmt(hud.time)} 버팀</p>
                   <button type="button" onClick={() => restart()} className="mt-3 w-full rounded-xl bg-gradient-to-r from-cyan via-lime to-amber px-4 py-2.5 font-display text-lg text-ground transition hover:brightness-110 active:scale-[0.98] sm:mt-5">
                     다시하기 RETRY
                   </button>
