@@ -34,6 +34,7 @@ const GOAL_R = 22;
 const DOT_R = 17; // 숫자 동그라미 반지름
 const HIT_R = BALL_R - 2; // 벽 판정은 보이는 공보다 살짝 작게 (스치는 정도는 봐준다)
 const HOVER = GRAVITY / THRUST_MAX; // 이만큼의 힘이면 제자리에 떠 있다
+const STAGE_KEY = 'kballpass.stage'; // 마지막에 고른 스테이지
 const BEST_KEY = 'kballpass.best.v2'; // 익히기 스테이지가 앞에 붙으며 순서가 바뀌어 새 이름으로 저장
 
 type Seg = [number, number, number, number];
@@ -277,6 +278,7 @@ export default function BallPass() {
     const keep = s.level === lv ? (s.trail.length > 1 ? s.trail : s.lastTrail) : [];
     if (lv !== s.level) triesRef.current = 0;
     st.current = freshState(lv);
+    try { localStorage.setItem(STAGE_KEY, String(lv)); } catch { /* 저장 못 해도 게임은 계속 */ }
     st.current.lastTrail = keep;
     syncHud();
   }, [syncHud]);
@@ -576,6 +578,11 @@ export default function BallPass() {
 
   useEffect(() => {
     bestRef.current = loadBest();
+    // 새로 고쳐도 마지막에 고른 스테이지에서 다시 시작
+    try {
+      const last = Number(localStorage.getItem(STAGE_KEY));
+      if (Number.isInteger(last) && last > 0 && last < LEVELS.length) st.current = freshState(last);
+    } catch { /* 무시 */ }
     syncHud();
     const cs = getComputedStyle(document.documentElement);
     fontRef.current = [cs.getPropertyValue('--font-black-han').trim(), cs.getPropertyValue('--font-plex-sans').trim(), 'sans-serif'].filter(Boolean).join(', ');
@@ -715,7 +722,7 @@ export default function BallPass() {
                 onClick={(e) => { restart(i); e.currentTarget.blur(); }}
                 onKeyDown={(e) => { if (e.code === 'Space') e.preventDefault(); }}
                 onKeyUp={(e) => { if (e.code === 'Space') e.preventDefault(); }}
-                className={`rounded-full border px-3 py-1.5 text-sm transition ${i === hud.level ? 'border-cyan bg-cyan/10 text-ink' : 'border-line bg-panel text-ink-3 hover:text-ink'}`}
+                className={`cursor-pointer rounded-full border px-3 py-1.5 text-sm transition hover:border-cyan/60 ${i === hud.level ? 'border-cyan bg-cyan/10 text-ink' : 'border-line bg-panel text-ink-3 hover:text-ink'}`}
               >
                 {kind === 'practice' ? i + 1 : `${i + 1 - PRACTICE_COUNT}. ${lv.name}`}
                 {hud.best[i] !== null && <span className="ml-1 text-lime">✓</span>}

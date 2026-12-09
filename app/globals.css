@@ -67,3 +67,8 @@ body{
 @media (prefers-reduced-motion: reduce){
   .logo[data-live="false"]{ animation:none; --fill:1; }
 }
+
+/* Tailwind v4 는 버튼 커서를 기본 화살표로 두므로, 누를 수 있는 버튼은 손가락 모양으로 */
+@layer base {
+  button:not(:disabled) { cursor: pointer; }
+}
