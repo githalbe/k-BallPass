@@ -32,6 +32,8 @@ const SIDE_TURN = 2400; // 반대 방향으로 가던 중 A·D 를 누르면 더
 const SIDE_MAX = 150;
 const SIDE_DRAG = 5.0; // A·D 를 떼면 옆으로 멈추는 빠르기
 const GOAL_R = 22;
+const WARP_R = 22; // 보라색 문 반지름
+const WARP_WAIT = 0.7; // 순간 이동한 뒤 잠깐 멈춰 있는 시간(초)
 const DOT_R = 17; // 숫자 동그라미 반지름
 const HIT_R = BALL_R - 2; // 벽 판정은 보이는 공보다 살짝 작게 (스치는 정도는 봐준다)
 const HOVER = GRAVITY / THRUST_MAX; // 이만큼의 힘이면 제자리에 떠 있다
@@ -60,6 +62,10 @@ interface Level {
   dots?: [number, number][]; // 순서대로 먹어야 하는 숫자 ①②③ … 다 먹어야 출구가 열린다
   blocks?: [number, number, number, number][]; // 체크무늬 장애물 (x, y, 너비, 높이): 닿으면 아웃
   movers?: Mover[]; // 움직이는 장애물
+  goalR?: number; // 출구 동그라미 반지름 (없으면 GOAL_R)
+  warp?: { from: [number, number]; to: [number, number] }; // 보라색 문에 닿으면 다른 문으로 나온다
+  planets?: { x: number; y: number; r: number }[]; // 속이 찬 행성 그림 (부딪히는 벽은 walls 에 따로 둔다)
+  space?: boolean; // 별이 빛나는 우주 배경
 }
 
 // 둥근 벽: 중심 (cx, cy), 반지름 r 인 원을 a0 → a1 (라디안) 만큼 짧은 선으로 이어 만든다
@@ -232,6 +238,23 @@ const LEVELS: Level[] = [
       [240, 213, 820, 213], // 가운데층과 위층 사이
     ],
   },
+  {
+    // 둥근 방 두 개. 왼쪽 행성을 한 바퀴 돌아 보라색 문으로 들어가면 오른쪽 방으로 순간 이동한다
+    name: '행성 워프', en: 'PLANET WARP', kind: 'challenge',
+    tip: '행성을 빙 돌아 보라색 문으로! 다른 우주로 순간 이동해요',
+    hint: [480, 300], start: [195, 462], goal: [715, 300], goalR: 40, space: true,
+    warp: { from: [303, 452], to: [775, 140] },
+    planets: [{ x: 245, y: 300, r: 88 }],
+    movers: [{ box: [697, 443, 34, 38], dx: 0, dy: 44, period: 5 }],
+    walls: [
+      ...arc(245, 300, 230, 0, PI * 2, 48), // 왼쪽 방
+      ...arc(245, 300, 88, 0, PI * 2, 28), // 행성
+      [245, 388, 245, 530], // 출발점과 보라색 문 사이 벽
+      ...arc(715, 300, 230, 0, PI * 2, 48), // 오른쪽 방
+      ...arc(715, 300, 95, -PI * 0.79, PI * 0.79, 24), // 출구를 감싼 고리 (왼쪽이 열려 있다)
+      [715, 70, 715, 205], // 나오는 문 왼쪽 벽
+    ],
+  },
 ];
 const PRACTICE_COUNT = LEVELS.filter((l) => l.kind === 'practice').length;
 
@@ -252,6 +275,7 @@ interface GameState {
   lastTrail: Vec[];
   particles: Particle[];
   got: number; // 먹은 숫자 개수
+  wait: number; // 순간 이동 뒤 남은 멈춤 시간
   clock: number; // 움직이는 장애물의 시계 (부딪히면 멈춘다)
 }
 
@@ -263,6 +287,12 @@ const now = () => performance.now() / 1000;
 // 힘 0 → 청록, 0.5 → 라임, 0.7 → 호박, 1 → 장미
 const powerColor = (p: number, a = 1) => `hsla(${190 - p * 200}, 90%, 58%, ${a})`;
 const fmt = (t: number) => `${t.toFixed(2)}초`;
+
+// 우주 배경의 별: 항상 같은 자리에 뿌린다 [x, y, 크기, 반짝임 시작]
+const STARS = Array.from({ length: 110 }, (_, i): [number, number, number, number] => {
+  const f = (k: number) => { const v = Math.sin((i + 1) * k) * 43758.5453; return v - Math.floor(v); };
+  return [f(12.9898) * W, f(78.233) * H, 0.6 + f(37.719) * 1.3, f(4.581) * Math.PI * 2];
+});
 
 // 지금 시각의 장애물 위치 (고정 + 움직이는 것)
 function blocksAt(lv: Level, clock: number): [number, number, number, number][] {
@@ -285,7 +315,7 @@ function freshState(level: number): GameState {
   return {
     level, phase: 'ready', x, y, vx: 0, vy: 0, thrust: HOVER, // 처음엔 제자리에 뜰 만큼 힘을 채워 두고 출발
     holdUp: false, holdLeft: false, holdRight: false,
-    startedAt: 0, elapsed: 0, trail: [{ x, y }], lastTrail: [], particles: [], got: 0, clock: 0,
+    startedAt: 0, elapsed: 0, trail: [{ x, y }], lastTrail: [], particles: [], got: 0, wait: 0, clock: 0,
   };
 }
 
@@ -389,7 +419,10 @@ export default function BallPass() {
     const lv = LEVELS[s.level];
 
     if (s.phase === 'ready' || s.phase === 'play') s.clock += dt;
-    if (s.phase === 'play') {
+    if (s.phase === 'play' && s.wait > 0) {
+      // 순간 이동 직후: 새 자리를 알아볼 틈을 준다
+      s.wait -= dt;
+    } else if (s.phase === 'play') {
       // 힘 더하기 / 빼기
       s.thrust = clamp(s.thrust + (s.holdUp ? CHARGE_UP : -CHARGE_DOWN) * dt, 0, 1);
       s.vy += (GRAVITY - s.thrust * THRUST_MAX) * dt;
@@ -422,9 +455,17 @@ export default function BallPass() {
         burst(nd[0], nd[1], ['#FACC15', '#FDE68A', '#EEF2FA'], 24);
       }
       if (hitWall || out) crash();
+      else if (lv.warp && Math.hypot(s.x - lv.warp.from[0], s.y - lv.warp.from[1]) <= WARP_R) {
+        burst(s.x, s.y, ['#C084FC', '#22D3EE', '#EEF2FA'], 30);
+        [s.x, s.y] = lv.warp.to;
+        s.vx = 0; s.vy = 0; s.thrust = HOVER; s.wait = WARP_WAIT;
+        s.trail.push({ x: NaN, y: NaN }, { x: s.x, y: s.y }); // 지나온 길 선을 끊는다
+        burst(s.x, s.y, ['#C084FC', '#22D3EE', '#EEF2FA'], 30);
+        musicRef.current?.warp();
+      }
       else if (s.got >= dots.length && (lv.zone
         ? s.x >= lv.zone[0] && s.x <= lv.zone[0] + lv.zone[2] && s.y >= lv.zone[1] && s.y <= lv.zone[1] + lv.zone[3]
-        : Math.hypot(s.x - lv.goal[0], s.y - lv.goal[1]) <= GOAL_R + BALL_R * 0.4)) clear();
+        : Math.hypot(s.x - lv.goal[0], s.y - lv.goal[1]) <= (lv.goalR ?? GOAL_R) + BALL_R * 0.4)) clear();
     } else if (s.phase === 'crash' || s.phase === 'clear') {
       s.thrust = Math.max(0, s.thrust - CHARGE_DOWN * dt);
     }
@@ -453,6 +494,13 @@ export default function BallPass() {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
+    if (lv.space) {
+      for (const [x, y, r, ph] of STARS) {
+        ctx.fillStyle = `rgba(220,228,250,${0.4 + Math.sin(t * 1.5 + ph) * 0.25})`;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
     ctx.strokeStyle = 'rgba(170,180,203,0.05)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -474,11 +522,33 @@ export default function BallPass() {
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      for (let i = 1; i < pts.length; i++) {
+        if (Number.isNaN(pts[i].x)) continue;
+        if (Number.isNaN(pts[i - 1].x)) ctx.moveTo(pts[i].x, pts[i].y);
+        else ctx.lineTo(pts[i].x, pts[i].y);
+      }
       ctx.stroke();
     };
     if (s.phase === 'ready') path(s.lastTrail, 'rgba(170,180,203,0.22)', 1.5);
     path(s.trail, s.phase === 'crash' ? 'rgba(244,63,94,0.5)' : 'rgba(34,211,238,0.4)', 2);
+
+    // 행성
+    for (const { x, y, r } of lv.planets ?? []) {
+      const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+      g.addColorStop(0, '#6D7BD8');
+      g.addColorStop(0.6, '#3B3F94');
+      g.addColorStop(1, '#1B1B4B');
+      ctx.save();
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      ctx.strokeStyle = 'rgba(238,242,250,0.1)';
+      ctx.lineWidth = r * 0.13;
+      for (const k of [-0.5, -0.08, 0.42]) {
+        ctx.beginPath(); ctx.ellipse(x, y + r * k, r * 1.1, r * 0.2, -0.25, 0, Math.PI); ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // 벽
     ctx.save();
@@ -491,6 +561,36 @@ export default function BallPass() {
     for (const [x1, y1, x2, y2] of lv.walls) { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); }
     ctx.stroke();
     ctx.restore();
+
+    // 순간 이동 문: 들어가는 문은 소용돌이, 나오는 문은 점선 고리
+    if (lv.warp) {
+      const [ax, ay] = lv.warp.from, [bx, by] = lv.warp.to;
+      ctx.save();
+      ctx.shadowColor = 'rgba(192,132,252,0.9)';
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = 'rgba(126,34,206,0.45)';
+      ctx.beginPath(); ctx.arc(ax, ay, WARP_R, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#C084FC';
+      ctx.lineWidth = 2.5;
+      for (let i = 0; i < 3; i++) {
+        const a = t * 3 + (i * Math.PI * 2) / 3;
+        ctx.beginPath();
+        for (let k = 0; k <= 12; k++) {
+          const r = (WARP_R * k) / 12, q = a + k * 0.22;
+          if (k) ctx.lineTo(ax + Math.cos(q) * r, ay + Math.sin(q) * r); else ctx.moveTo(ax, ay);
+        }
+        ctx.stroke();
+      }
+      ctx.setLineDash([5, 6]);
+      ctx.lineDashOffset = t * 20;
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(bx, by, WARP_R, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = '#D8B4FE';
+      ctx.font = `600 ${11 * fs}px ${font}`;
+      ctx.textAlign = 'center';
+      ctx.fillText('워프 WARP', ax, ay - WARP_R - 8);
+    }
 
     // 체크무늬 장애물
     for (const { box: [x, y, w, h], dx, dy } of lv.movers ?? []) {
@@ -556,16 +656,16 @@ export default function BallPass() {
       ctx.setLineDash([]);
     } else {
       ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(gx, gy, GOAL_R * pulse, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(gx, gy, (lv.goalR ?? GOAL_R) * pulse, 0, Math.PI * 2); ctx.stroke();
       ctx.fillStyle = 'rgba(163,230,53,0.25)';
-      ctx.beginPath(); ctx.arc(gx, gy, GOAL_R * 0.6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(gx, gy, (lv.goalR ?? GOAL_R) * 0.6, 0, Math.PI * 2); ctx.fill();
     }
     ctx.restore();
     ctx.fillStyle = '#A3E635';
     ctx.font = `600 ${11 * fs}px ${font}`;
     ctx.textAlign = 'center';
     if (lv.zone) ctx.fillText('출구 EXIT', lv.zone[0] + lv.zone[2] / 2, lv.zone[1] + lv.zone[3] / 2 + 4);
-    else ctx.fillText('출구 EXIT', gx, gy - GOAL_R - 8);
+    else ctx.fillText('출구 EXIT', gx, lv.goalR ? gy + 4 : gy - GOAL_R - 8);
     if (locked && lv.zone) {
       ctx.font = `600 ${10 * fs}px ${font}`;
       ctx.fillText(`🔒 숫자 ${s.got}/${lv.dots!.length}`, lv.zone[0] + lv.zone[2] / 2, lv.zone[1] + lv.zone[3] / 2 + 4 + 16 * fs);

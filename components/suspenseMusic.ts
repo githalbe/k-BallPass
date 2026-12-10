@@ -76,6 +76,23 @@ export class SuspenseMusic {
     this.shiver.gain.setTargetAtTime(d * 0.075, t, 0.12);
   }
 
+  /** 순간 이동: 빠르게 솟구치는 소리 */
+  warp() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.frequency.setValueAtTime(180, t);
+    o.frequency.exponentialRampToValueAtTime(1600, t + 0.45);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.25, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+    o.connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + 0.65);
+  }
+
   /** 탭을 가리면 멈추고, 돌아오면 이어서 튼다 */
   setHidden(hidden: boolean) {
     if (!this.ctx) return;
