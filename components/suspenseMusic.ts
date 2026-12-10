@@ -1,0 +1,265 @@
+/* ---------------------------------------------------------------
+   긴장감 있는 배경 음악 (직접 만든 곡, 음원 파일 없이 브라우저에서 합성)
+   - 낮게 깔리는 지속음 + 심장 박동 + 째깍 소리 + 반음으로 조여 오는 저음 반복
+   - 달리는 동안 소리가 다 들어오고, 공이 벽에 가까울수록 소리가 밝아지며 떨리는 고음이 커진다
+   --------------------------------------------------------------- */
+
+export type MusicMood = 'ready' | 'play' | 'crash' | 'clear';
+
+const BPM = 104;
+const STEP = 60 / BPM / 4; // 16분음표 길이(초)
+const AHEAD = 0.25; // 이만큼 앞서 예약해 두어 화면이 잠깐 버벅여도 끊기지 않게 한다
+const VOLUME = 0.5;
+
+const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
+
+// 8마디 반복. 마디마다 뿌리음(미디 번호): 레 레 미♭ 레 시♭ 시♭ 라 도♯
+const ROOTS = [50, 50, 51, 50, 46, 46, 45, 49];
+// 한 마디(16칸) 저음 반복: 뿌리음에서 몇 반음 위인지, null 은 쉼
+const RIFF: (number | null)[] = [0, null, 0, 1, null, 0, null, 3, 0, null, 0, 1, null, 6, 5, null];
+// 드문드문 울리는 높은 종소리: [마디, 칸, 음]
+const BELLS: [number, number, number][] = [[0, 8, 81], [1, 12, 80], [2, 8, 82], [3, 4, 77], [4, 8, 81], [5, 12, 77], [6, 8, 76], [7, 4, 80], [7, 12, 79]];
+
+export class SuspenseMusic {
+  private ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private layers!: GainNode; // 달릴 때만 들어오는 소리 (저음 반복 · 째깍 · 종)
+  private tone!: BiquadFilterNode; // 벽에 가까울수록 열리는 필터
+  private shiver!: GainNode; // 벽에 가까울 때 커지는 떨리는 고음
+  private echo!: DelayNode;
+  private noise!: AudioBuffer;
+  private timer = 0;
+  private next = 0;
+  private pos = 0;
+  private enabled = true;
+  private mood: MusicMood = 'ready';
+  private danger = 0;
+
+  /** 브라우저는 사용자가 누르기 전에는 소리를 막으므로, 키 · 버튼을 누를 때 부른다 */
+  unlock() {
+    if (!this.enabled) return;
+    if (!this.ctx) {
+      try { this.build(); } catch { this.ctx = null; return; }
+    }
+    if (this.ctx && this.ctx.state !== 'running' && !document.hidden) void this.ctx.resume().catch(() => {});
+  }
+
+  /** start 가 false 면 켜짐/꺼짐만 기억하고 소리는 첫 입력 때 시작한다 */
+  setEnabled(on: boolean, start = true) {
+    this.enabled = on;
+    if (on && start) this.unlock();
+    if (this.ctx) this.master.gain.setTargetAtTime(on ? VOLUME : 0, this.ctx.currentTime, 0.08);
+  }
+
+  setMood(mood: MusicMood) {
+    if (mood === this.mood) return;
+    this.mood = mood;
+    if (!this.ctx) return;
+    this.applyMood();
+    if (mood === 'crash') this.hit();
+  }
+
+  /** 0 = 벽에서 멀다, 1 = 닿기 직전 */
+  setDanger(d: number) {
+    if (!this.ctx || Math.abs(d - this.danger) < 0.03) return; // 거의 그대로면 예약을 쌓지 않는다
+    this.danger = d;
+    const t = this.ctx.currentTime;
+    this.tone.frequency.setTargetAtTime(520 + d * 2000, t, 0.15);
+    this.shiver.gain.setTargetAtTime(d * 0.05, t, 0.15);
+  }
+
+  /** 탭을 가리면 멈추고, 돌아오면 이어서 튼다 */
+  setHidden(hidden: boolean) {
+    if (!this.ctx) return;
+    if (hidden) void this.ctx.suspend().catch(() => {});
+    else if (this.enabled) void this.ctx.resume().catch(() => {});
+  }
+
+  dispose() {
+    window.clearInterval(this.timer);
+    void this.ctx?.close().catch(() => {});
+    this.ctx = null;
+  }
+
+  private applyMood() {
+    const level = this.mood === 'play' ? 1 : this.mood === 'ready' ? 0.3 : 0.08;
+    this.layers.gain.setTargetAtTime(level, this.ctx!.currentTime, this.mood === 'play' ? 0.25 : 0.12);
+  }
+
+  private build() {
+    const ctx = new AudioContext();
+    this.ctx = ctx;
+
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16;
+    comp.connect(ctx.destination);
+    this.master = ctx.createGain();
+    this.master.gain.value = 0;
+    this.master.gain.setTargetAtTime(VOLUME, ctx.currentTime, 0.5);
+    this.master.connect(comp);
+
+    this.layers = ctx.createGain();
+    this.layers.gain.value = 0;
+    this.layers.connect(this.master);
+
+    this.tone = ctx.createBiquadFilter();
+    this.tone.type = 'lowpass';
+    this.tone.frequency.value = 520;
+    this.tone.Q.value = 4;
+    this.tone.connect(this.layers);
+
+    // 종소리 메아리
+    this.echo = ctx.createDelay(1);
+    this.echo.delayTime.value = STEP * 3;
+    const back = ctx.createGain();
+    back.gain.value = 0.45;
+    this.echo.connect(back).connect(this.echo);
+    this.echo.connect(this.layers);
+
+    // 지속음: 살짝 어긋난 톱니파가 서로 부딪히며 일렁인다
+    const droneLp = ctx.createBiquadFilter();
+    droneLp.type = 'lowpass';
+    droneLp.frequency.value = 260;
+    const drone = ctx.createGain();
+    drone.gain.value = 0.1;
+    droneLp.connect(drone).connect(this.master);
+    for (const [note, cents] of [[38, -7], [38, 7], [45, 4]]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = hz(note);
+      o.detune.value = cents;
+      o.connect(droneLp);
+      o.start();
+    }
+    const sway = ctx.createOscillator();
+    const swayAmt = ctx.createGain();
+    sway.frequency.value = 0.11;
+    swayAmt.gain.value = 130;
+    sway.connect(swayAmt).connect(droneLp.frequency);
+    sway.start();
+
+    // 떨리는 고음: 반음 차이 두 음
+    this.shiver = ctx.createGain();
+    this.shiver.gain.value = 0;
+    const trem = ctx.createGain();
+    trem.gain.value = 0.6;
+    const lfo = ctx.createOscillator();
+    const lfoAmt = ctx.createGain();
+    lfo.frequency.value = 9;
+    lfoAmt.gain.value = 0.4;
+    lfo.connect(lfoAmt).connect(trem.gain);
+    lfo.start();
+    trem.connect(this.shiver).connect(this.layers);
+    for (const note of [81, 82]) {
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.value = hz(note);
+      o.connect(trem);
+      o.start();
+    }
+
+    this.noise = ctx.createBuffer(1, Math.round(ctx.sampleRate * 0.1), ctx.sampleRate);
+    const data = this.noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+    this.pos = 0;
+    this.next = ctx.currentTime + 0.1;
+    this.applyMood();
+    this.timer = window.setInterval(() => this.schedule(), 60);
+  }
+
+  private schedule() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    if (this.next < ctx.currentTime) this.next = ctx.currentTime + 0.05; // 밀린 음을 한꺼번에 쏟지 않는다
+    while (this.next < ctx.currentTime + AHEAD) {
+      this.playStep(this.pos, this.next);
+      this.pos = (this.pos + 1) % (ROOTS.length * 16);
+      this.next += STEP;
+    }
+  }
+
+  private playStep(pos: number, t: number) {
+    const bar = Math.floor(pos / 16);
+    const i = pos % 16;
+
+    // 심장 박동: 쿵-쿵 … 쿵-쿵
+    if (i % 8 === 0) this.thump(t, 0.75);
+    if (i % 8 === 2) this.thump(t, 0.45);
+
+    const r = RIFF[i];
+    if (r !== null) this.note(this.tone, 'sawtooth', hz(ROOTS[bar] + r), t, 0.17, i % 8 === 0 ? 0.3 : 0.2);
+
+    // 째깍째깍
+    if (i % 4 === 0) this.tick(t, i % 8 === 0 ? 5200 : 3900, 0.16);
+    else if (i % 2 === 0 && bar >= 4) this.tick(t, 6500, 0.07); // 뒤쪽 네 마디는 더 촘촘하게
+
+    for (const [b, s, n] of BELLS) {
+      if (b === bar && s === i) {
+        this.note(this.layers, 'sine', hz(n), t, 1.4, 0.09);
+        this.note(this.echo, 'sine', hz(n), t, 0.7, 0.07);
+      }
+    }
+  }
+
+  private note(to: AudioNode, type: OscillatorType, freq: number, t: number, len: number, vol: number) {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(to);
+    o.start(t);
+    o.stop(t + len + 0.02);
+  }
+
+  private thump(t: number, vol: number) {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.frequency.setValueAtTime(130, t);
+    o.frequency.exponentialRampToValueAtTime(48, t + 0.11);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    o.connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + 0.25);
+  }
+
+  private tick(t: number, freq: number, vol: number) {
+    const ctx = this.ctx!;
+    const n = ctx.createBufferSource();
+    const bp = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    n.buffer = this.noise;
+    bp.type = 'bandpass';
+    bp.frequency.value = freq;
+    bp.Q.value = 6;
+    g.gain.setValueAtTime(vol * 3, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    n.connect(bp).connect(g).connect(this.layers);
+    n.start(t);
+    n.stop(t + 0.06);
+  }
+
+  /** 부딪힌 순간: 아래로 떨어지는 묵직한 한 방 */
+  private hit() {
+    const ctx = this.ctx!;
+    if (ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(220, t);
+    o.frequency.exponentialRampToValueAtTime(36, t + 0.7);
+    g.gain.setValueAtTime(0.4, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+    o.connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + 0.95);
+  }
+}

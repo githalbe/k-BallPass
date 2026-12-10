@@ -4,6 +4,7 @@ import {
   useCallback, useEffect, useRef, useState,
   type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode,
 } from 'react';
+import { SuspenseMusic } from './suspenseMusic';
 
 /* ---------------------------------------------------------------
    K-볼패스(K-BallPass): 미로 탈출
@@ -34,6 +35,7 @@ const GOAL_R = 22;
 const DOT_R = 17; // 숫자 동그라미 반지름
 const HIT_R = BALL_R - 2; // 벽 판정은 보이는 공보다 살짝 작게 (스치는 정도는 봐준다)
 const HOVER = GRAVITY / THRUST_MAX; // 이만큼의 힘이면 제자리에 떠 있다
+const MUSIC_KEY = 'kballpass.music'; // 배경 음악을 껐으면 'off'
 const STAGE_KEY = 'kballpass.stage'; // 마지막에 고른 스테이지
 const BEST_KEY = 'kballpass.best.v2'; // 익히기 스테이지가 앞에 붙으며 순서가 바뀌어 새 이름으로 저장
 
@@ -251,6 +253,9 @@ export default function BallPass() {
   const fontRef = useRef('sans-serif');
   const fsRef = useRef(1); // 좁은 화면에서 캔버스 글자를 키우는 배율
   const [hud, setHud] = useState<Hud>({ level: 0, phase: 'ready', time: 0, tries: 0, best: LEVELS.map(() => null), newBest: false });
+
+  const musicRef = useRef<SuspenseMusic | null>(null);
+  const [musicOn, setMusicOn] = useState(true);
 
   const syncHud = useCallback((newBest = false) => {
     const s = st.current;
@@ -574,6 +579,36 @@ export default function BallPass() {
     }
   }, []);
 
+  /* ---------- 배경 음악 ---------- */
+
+  useEffect(() => {
+    const music = new SuspenseMusic();
+    musicRef.current = music;
+    let on = true;
+    try { on = localStorage.getItem(MUSIC_KEY) !== 'off'; } catch { /* 무시 */ }
+    music.setEnabled(on, false);
+    setMusicOn(on);
+    // 브라우저가 첫 입력 전에는 소리를 막으므로, 처음 누를 때 시작한다
+    const unlock = () => music.unlock();
+    const hide = () => music.setHidden(document.hidden);
+    const events = ['keydown', 'pointerdown', 'pointerup', 'click'] as const;
+    for (const e of events) window.addEventListener(e, unlock);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      for (const e of events) window.removeEventListener(e, unlock);
+      document.removeEventListener('visibilitychange', hide);
+      music.dispose();
+      musicRef.current = null;
+    };
+  }, []);
+
+  const toggleMusic = useCallback(() => {
+    const on = !musicOn;
+    setMusicOn(on);
+    musicRef.current?.setEnabled(on);
+    try { localStorage.setItem(MUSIC_KEY, on ? 'on' : 'off'); } catch { /* 저장 못 해도 게임은 계속 */ }
+  }, [musicOn]);
+
   /* ---------- 루프 · 크기 · 입력 ---------- */
 
   useEffect(() => {
@@ -623,6 +658,18 @@ export default function BallPass() {
       const p = s.thrust;
       if (gaugeRef.current) gaugeRef.current.style.transform = `scaleX(${p.toFixed(3)})`;
       if (gaugeNumRef.current) gaugeNumRef.current.textContent = String(Math.round(p * 100));
+      // 벽에 가까울수록 음악이 조여 온다
+      const music = musicRef.current;
+      if (music) {
+        music.setMood(s.phase);
+        let near = Infinity;
+        if (s.phase === 'play') {
+          const lv = LEVELS[s.level];
+          for (const w of lv.walls) near = Math.min(near, segDist(s.x, s.y, w));
+          for (const [bx, by, bw, bh] of lv.blocks ?? []) near = Math.min(near, Math.hypot(s.x - clamp(s.x, bx, bx + bw), s.y - clamp(s.y, by, by + bh)));
+        }
+        music.setDanger(clamp(1 - (near - BALL_R) / 45, 0, 1));
+      }
       const tt = fmt(s.phase === 'play' ? t - s.startedAt : s.elapsed);
       if (timeRef.current && tt !== lastTimeText) { timeRef.current.textContent = tt; lastTimeText = tt; }
       const logo = logoRef.current;
@@ -648,6 +695,7 @@ export default function BallPass() {
       const phase = st.current.phase;
       if (e.code === 'KeyR' || (e.code === 'Enter' && phase === 'crash')) { e.preventDefault(); restart(); return; }
       if ((e.code === 'Enter' || e.code === 'KeyN') && phase === 'clear') { e.preventDefault(); nextLevel(); return; }
+      if (e.code === 'KeyM') { if (!e.repeat) toggleMusic(); return; }
       const k = map(e.code);
       if (!k) return;
       e.preventDefault();
@@ -669,7 +717,7 @@ export default function BallPass() {
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
     };
-  }, [nextLevel, restart, setKey]);
+  }, [nextLevel, restart, setKey, toggleMusic]);
 
   const pad = (key: Dir) => ({
     onPointerDown: (e: RPointerEvent<HTMLButtonElement>) => {
@@ -688,7 +736,7 @@ export default function BallPass() {
   const best = hud.best[hud.level];
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-[1040px] flex-col gap-4 px-3 py-5 sm:px-6 sm:py-8">
+    <main className="relative mx-auto flex min-h-dvh w-full max-w-[1040px] flex-col gap-4 px-3 py-5 sm:px-6 sm:py-8">
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div>
           <p className="mb-2 font-mono text-[11px] tracking-[0.3em] text-ink-3">HOLD · CHARGE · ESCAPE</p>
@@ -701,11 +749,22 @@ export default function BallPass() {
           </h1>
           <p className="mt-4 text-sm text-ink-2">K-볼패스 · 힘을 모았다 뺐다 하며 벽에 닿지 않고 미로를 빠져나가세요!</p>
         </div>
+        <div className="flex flex-wrap items-stretch gap-2">
+        <button
+          type="button"
+          aria-pressed={musicOn}
+          aria-label={musicOn ? '배경 음악 끄기' : '배경 음악 켜기'}
+          onClick={(e) => { toggleMusic(); e.currentTarget.blur(); }}
+          className={`absolute right-3 top-3 rounded-xl border px-2.5 py-1.5 text-xs transition hover:border-cyan/60 sm:static sm:px-3 sm:py-2 sm:text-sm ${musicOn ? 'border-cyan/50 bg-cyan/10 text-ink' : 'border-line bg-panel text-ink-3'}`}
+        >
+          {musicOn ? '♪ 음악 켜짐' : '♪ 음악 꺼짐'} <span className="font-mono text-[11px] text-ink-3">M</span>
+        </button>
         <dl className="grid grid-cols-3 gap-2 text-center">
           <Stat label="시간" en="TIME"><span ref={timeRef} className="text-amber">0.00초</span></Stat>
           <Stat label="최고" en="BEST">{best === null ? '—' : fmt(best)}</Stat>
           <Stat label="아웃" en="OUTS">{hud.tries}</Stat>
         </dl>
+        </div>
       </header>
 
       <nav className="flex flex-wrap items-center gap-2" aria-label="스테이지 고르기">
@@ -787,7 +846,7 @@ export default function BallPass() {
       </div>
 
       <footer className="mt-auto pt-2 text-center text-xs text-ink-3">
-        스페이스바(↑, W) 누르고 있기: 위로 미는 힘이 차오름 · 떼기: 힘이 빠지며 내려감 · A / D: 왼쪽 / 오른쪽 · ↓ / S: 힘 없이 출발 · R: 다시
+        스페이스바(↑, W) 누르고 있기: 위로 미는 힘이 차오름 · 떼기: 힘이 빠지며 내려감 · A / D: 왼쪽 / 오른쪽 · ↓ / S: 힘 없이 출발 · R: 다시 · M: 음악
       </footer>
     </main>
   );
