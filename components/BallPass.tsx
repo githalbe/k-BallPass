@@ -40,6 +40,13 @@ const STAGE_KEY = 'kballpass.stage'; // 마지막에 고른 스테이지
 const BEST_KEY = 'kballpass.best.v2'; // 익히기 스테이지가 앞에 붙으며 순서가 바뀌어 새 이름으로 저장
 
 type Seg = [number, number, number, number];
+interface Mover {
+  box: [number, number, number, number]; // 가운데에 있을 때의 (x, y, 너비, 높이)
+  dx: number; dy: number; // 가운데에서 이만큼씩 양쪽으로 오간다
+  period: number; // 한 번 오가는 시간(초)
+  phase?: number; // 시작 위치 (0~1 바퀴)
+}
+
 interface Level {
   name: string;
   en: string;
@@ -52,6 +59,7 @@ interface Level {
   walls: Seg[];
   dots?: [number, number][]; // 순서대로 먹어야 하는 숫자 ①②③ … 다 먹어야 출구가 열린다
   blocks?: [number, number, number, number][]; // 체크무늬 장애물 (x, y, 너비, 높이): 닿으면 아웃
+  movers?: Mover[]; // 움직이는 장애물
 }
 
 // 둥근 벽: 중심 (cx, cy), 반지름 r 인 원을 a0 → a1 (라디안) 만큼 짧은 선으로 이어 만든다
@@ -204,6 +212,26 @@ const LEVELS: Level[] = [
       [410, 40, 410, 120], // 천장에서 내려온 칸막이
     ],
   },
+  {
+    // 세 층을 올라가는 길목마다 장애물이 위아래로 움직인다. 비켜난 쪽으로 지나간다
+    name: '움직이는 장애물', en: 'MOVING BLOCKS', kind: 'challenge',
+    tip: '장애물이 비켜날 때 지나가세요! ①부터 ④까지 차례로',
+    hint: [440, 300], start: [125, 500], goal: [875, 126], zone: [825, 40, 110, 173],
+    dots: [[735, 474], [600, 300], [150, 300], [330, 126]],
+    movers: [
+      { box: [383, 449, 34, 50], dx: 0, dy: 56, period: 5 },
+      { box: [383, 275, 34, 50], dx: 0, dy: 56, period: 4.6, phase: 0.5 },
+      { box: [563, 101, 34, 50], dx: 0, dy: 56, period: 4.2 },
+    ],
+    walls: [
+      [60, 40, 820, 40], // 천장
+      [60, 40, 60, 560], // 왼쪽 바깥 벽
+      [60, 560, 820, 560], // 바닥
+      [820, 213, 820, 560], // 오른쪽 벽 (맨 위 층은 출구로 열려 있다)
+      [60, 387, 640, 387], // 아래층과 가운데층 사이
+      [240, 213, 820, 213], // 가운데층과 위층 사이
+    ],
+  },
 ];
 const PRACTICE_COUNT = LEVELS.filter((l) => l.kind === 'practice').length;
 
@@ -224,6 +252,7 @@ interface GameState {
   lastTrail: Vec[];
   particles: Particle[];
   got: number; // 먹은 숫자 개수
+  clock: number; // 움직이는 장애물의 시계 (부딪히면 멈춘다)
 }
 
 interface Hud { level: number; phase: Phase; time: number; tries: number; best: (number | null)[]; newBest: boolean }
@@ -234,6 +263,15 @@ const now = () => performance.now() / 1000;
 // 힘 0 → 청록, 0.5 → 라임, 0.7 → 호박, 1 → 장미
 const powerColor = (p: number, a = 1) => `hsla(${190 - p * 200}, 90%, 58%, ${a})`;
 const fmt = (t: number) => `${t.toFixed(2)}초`;
+
+// 지금 시각의 장애물 위치 (고정 + 움직이는 것)
+function blocksAt(lv: Level, clock: number): [number, number, number, number][] {
+  const moving = (lv.movers ?? []).map(({ box: [x, y, w, h], dx, dy, period, phase = 0 }): [number, number, number, number] => {
+    const k = Math.sin((clock / period + phase) * Math.PI * 2);
+    return [x + dx * k, y + dy * k, w, h];
+  });
+  return [...(lv.blocks ?? []), ...moving];
+}
 
 function segDist(px: number, py: number, [x1, y1, x2, y2]: Seg) {
   const dx = x2 - x1, dy = y2 - y1;
@@ -247,7 +285,7 @@ function freshState(level: number): GameState {
   return {
     level, phase: 'ready', x, y, vx: 0, vy: 0, thrust: HOVER, // 처음엔 제자리에 뜰 만큼 힘을 채워 두고 출발
     holdUp: false, holdLeft: false, holdRight: false,
-    startedAt: 0, elapsed: 0, trail: [{ x, y }], lastTrail: [], particles: [], got: 0,
+    startedAt: 0, elapsed: 0, trail: [{ x, y }], lastTrail: [], particles: [], got: 0, clock: 0,
   };
 }
 
@@ -350,6 +388,7 @@ export default function BallPass() {
     const s = st.current;
     const lv = LEVELS[s.level];
 
+    if (s.phase === 'ready' || s.phase === 'play') s.clock += dt;
     if (s.phase === 'play') {
       // 힘 더하기 / 빼기
       s.thrust = clamp(s.thrust + (s.holdUp ? CHARGE_UP : -CHARGE_DOWN) * dt, 0, 1);
@@ -373,7 +412,7 @@ export default function BallPass() {
 
       // 벽 · 화면 끝에 닿으면 아웃, 출구에 닿으면 성공
       const hitWall = lv.walls.some((w) => segDist(s.x, s.y, w) <= HIT_R + WALL_HALF)
-        || (lv.blocks ?? []).some(([bx, by, bw, bh]) => Math.hypot(s.x - clamp(s.x, bx, bx + bw), s.y - clamp(s.y, by, by + bh)) <= HIT_R);
+        || blocksAt(lv, s.clock).some(([bx, by, bw, bh]) => Math.hypot(s.x - clamp(s.x, bx, bx + bw), s.y - clamp(s.y, by, by + bh)) <= HIT_R);
       const out = s.x < HIT_R || s.x > W - HIT_R || s.y < HIT_R || s.y > H - HIT_R;
       // 다음 차례 숫자만 먹을 수 있다
       const dots = lv.dots ?? [];
@@ -454,7 +493,15 @@ export default function BallPass() {
     ctx.restore();
 
     // 체크무늬 장애물
-    for (const [bx, by, bw, bh] of lv.blocks ?? []) {
+    for (const { box: [x, y, w, h], dx, dy } of lv.movers ?? []) {
+      // 오가는 길을 점선으로
+      ctx.strokeStyle = 'rgba(244,63,94,0.3)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath(); ctx.moveTo(x + w / 2 - dx, y + h / 2 - dy); ctx.lineTo(x + w / 2 + dx, y + h / 2 + dy); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    for (const [bx, by, bw, bh] of blocksAt(lv, s.clock)) {
       const c = bw / 2;
       ctx.save();
       ctx.shadowColor = 'rgba(244,63,94,0.6)';
@@ -684,7 +731,7 @@ export default function BallPass() {
         if (s.phase === 'play') {
           const lv = LEVELS[s.level];
           for (const w of lv.walls) near = Math.min(near, segDist(s.x, s.y, w));
-          for (const [bx, by, bw, bh] of lv.blocks ?? []) near = Math.min(near, Math.hypot(s.x - clamp(s.x, bx, bx + bw), s.y - clamp(s.y, by, by + bh)));
+          for (const [bx, by, bw, bh] of blocksAt(lv, s.clock)) near = Math.min(near, Math.hypot(s.x - clamp(s.x, bx, bx + bw), s.y - clamp(s.y, by, by + bh)));
         }
         music.setDanger(clamp(1 - (near - BALL_R) / 45, 0, 1));
       }
