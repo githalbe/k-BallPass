@@ -34,6 +34,8 @@ const SIDE_DRAG = 5.0; // A·D 를 떼면 옆으로 멈추는 빠르기
 const GOAL_R = 22;
 const WARP_R = 22; // 보라색 문 반지름
 const WARP_WAIT = 0.7; // 순간 이동한 뒤 잠깐 멈춰 있는 시간(초)
+const LIGHT_MAX = 240, LIGHT_MIN = 95; // 어두운 판에서 공 둘레가 보이는 거리
+const LIGHT_TIME = 13; // 가장 어두워질 때까지 걸리는 시간(초)
 const DOT_R = 17; // 숫자 동그라미 반지름
 const HIT_R = BALL_R - 2; // 벽 판정은 보이는 공보다 살짝 작게 (스치는 정도는 봐준다)
 const HOVER = GRAVITY / THRUST_MAX; // 이만큼의 힘이면 제자리에 떠 있다
@@ -66,6 +68,8 @@ interface Level {
   warp?: { from: [number, number]; to: [number, number] }; // 보라색 문에 닿으면 다른 문으로 나온다
   planets?: { x: number; y: number; r: number }[]; // 속이 찬 행성 그림 (부딪히는 벽은 walls 에 따로 둔다)
   space?: boolean; // 별이 빛나는 우주 배경
+  rocks?: [number, number][][]; // 속을 채워 그리는 바위 (부딪히는 벽은 walls 에 따로 둔다)
+  lamps?: [number, number][]; // 있으면 어두운 판: 공 둘레만 보이고 점점 어두워지며, 등불을 먹으면 다시 밝아진다
 }
 
 // 둥근 벽: 중심 (cx, cy), 반지름 r 인 원을 a0 → a1 (라디안) 만큼 짧은 선으로 이어 만든다
@@ -80,6 +84,19 @@ function arc(cx: number, cy: number, r: number, a0: number, a1: number, n = 10):
 }
 
 const PI = Math.PI;
+
+// 꺾은선의 이웃한 점들을 이어 벽으로 만든다
+const chain = (pts: [number, number][]): Seg[] => pts.slice(1).map(([x, y], i): Seg => [pts[i][0], pts[i][1], x, y]);
+
+// 어둠의 동굴: 바깥 바위 면(위 → 오른쪽 → 아래)과, 왼쪽에서 뻗어 나온 가운데 바위 면
+const CAVE_OUT: [number, number][] = [
+  [100, 290], [80, 200], [95, 90], [150, 50], [205, 62], [240, 150], [272, 60], [400, 42], [540, 55], [600, 152], [640, 60], [780, 45], [880, 75],
+  [905, 190], [885, 300], [910, 420], [890, 520], [800, 552], [640, 545], [480, 552], [430, 455], [385, 550], [240, 545], [90, 555],
+];
+const CAVE_MID: [number, number][] = [
+  [100, 290], [240, 285], [370, 290], [420, 182], [465, 288], [600, 285], [700, 280], [735, 305],
+  [700, 330], [640, 328], [600, 422], [560, 325], [430, 322], [300, 326], [260, 420], [215, 328], [150, 335], [90, 385],
+];
 
 // 1스테이지는 사용자가 그린 도면을 그대로 옮긴 것. 아래(바닥)에서 출발해 위로 올라가 왼쪽 입구로 빠져나간다
 const LEVELS: Level[] = [
@@ -255,6 +272,18 @@ const LEVELS: Level[] = [
       [715, 70, 715, 205], // 나오는 문 왼쪽 벽
     ],
   },
+  {
+    // 시작 전에는 동굴이 다 보이고, 출발하면 어두워진다. 위 통로 → 오른쪽 → 아래 통로로 돌아 나온다
+    name: '어둠의 동굴', en: 'DARK CAVE', kind: 'challenge',
+    tip: '출발하면 어두워져요! 길을 외우고, 등불로 다시 밝히세요',
+    hint: [480, 305], start: [150, 190], goal: [50, 470], zone: [8, 392, 74, 156],
+    lamps: [[420, 110], [700, 180], [815, 440], [430, 388]],
+    rocks: [
+      [...CAVE_OUT, [0, 555], [0, H], [W, H], [W, 0], [0, 0], [0, 290]],
+      [...CAVE_MID, [0, 385], [0, 290]],
+    ],
+    walls: [...chain(CAVE_OUT), ...chain(CAVE_MID)],
+  },
 ];
 const PRACTICE_COUNT = LEVELS.filter((l) => l.kind === 'practice').length;
 
@@ -275,6 +304,8 @@ interface GameState {
   lastTrail: Vec[];
   particles: Particle[];
   got: number; // 먹은 숫자 개수
+  lit: number; // 등불을 먹은 뒤(또는 출발한 뒤) 지난 시간
+  lamps: number[]; // 먹은 등불 번호
   wait: number; // 순간 이동 뒤 남은 멈춤 시간
   clock: number; // 움직이는 장애물의 시계 (부딪히면 멈춘다)
 }
@@ -315,7 +346,7 @@ function freshState(level: number): GameState {
   return {
     level, phase: 'ready', x, y, vx: 0, vy: 0, thrust: HOVER, // 처음엔 제자리에 뜰 만큼 힘을 채워 두고 출발
     holdUp: false, holdLeft: false, holdRight: false,
-    startedAt: 0, elapsed: 0, trail: [{ x, y }], lastTrail: [], particles: [], got: 0, wait: 0, clock: 0,
+    startedAt: 0, elapsed: 0, trail: [{ x, y }], lastTrail: [], particles: [], got: 0, lit: 0, lamps: [], wait: 0, clock: 0,
   };
 }
 
@@ -447,6 +478,15 @@ export default function BallPass() {
       const hitWall = lv.walls.some((w) => segDist(s.x, s.y, w) <= HIT_R + WALL_HALF)
         || blocksAt(lv, s.clock).some(([bx, by, bw, bh]) => Math.hypot(s.x - clamp(s.x, bx, bx + bw), s.y - clamp(s.y, by, by + bh)) <= HIT_R);
       const out = s.x < HIT_R || s.x > W - HIT_R || s.y < HIT_R || s.y > H - HIT_R;
+      // 등불: 순서 없이 먹을 수 있고, 먹으면 다시 밝아진다
+      s.lit += dt;
+      lv.lamps?.forEach(([lx, ly], i) => {
+        if (s.lamps.includes(i) || Math.hypot(s.x - lx, s.y - ly) > DOT_R + BALL_R) return;
+        s.lamps.push(i);
+        s.lit = 0;
+        burst(lx, ly, ['#F59E0B', '#FACC15', '#FDBA74'], 26);
+        musicRef.current?.chime();
+      });
       // 다음 차례 숫자만 먹을 수 있다
       const dots = lv.dots ?? [];
       const nd = dots[s.got];
@@ -532,6 +572,18 @@ export default function BallPass() {
     if (s.phase === 'ready') path(s.lastTrail, 'rgba(170,180,203,0.22)', 1.5);
     path(s.trail, s.phase === 'crash' ? 'rgba(244,63,94,0.5)' : 'rgba(34,211,238,0.4)', 2);
 
+    // 동굴 바위
+    for (const pts of lv.rocks ?? []) {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#2B2431');
+      g.addColorStop(1, '#1D1A26');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => { if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+      ctx.closePath();
+      ctx.fill();
+    }
+
     // 행성
     for (const { x, y, r } of lv.planets ?? []) {
       const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
@@ -552,9 +604,10 @@ export default function BallPass() {
 
     // 벽
     ctx.save();
-    ctx.shadowColor = 'rgba(34,211,238,0.55)';
+    ctx.shadowColor = lv.lamps ? 'rgba(251,146,60,0.45)' : 'rgba(34,211,238,0.55)';
     ctx.shadowBlur = 12;
-    ctx.strokeStyle = '#7DE3F4';
+    ctx.strokeStyle = lv.lamps ? '#D6A77A' : '#7DE3F4';
+    ctx.lineJoin = 'round';
     ctx.lineWidth = WALL_HALF * 2;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -707,6 +760,34 @@ export default function BallPass() {
       ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalAlpha = 1;
+
+    // 어두운 판: 공 둘레만 남기고 덮은 뒤, 등불은 어둠 위로 빛나게 그린다
+    if (lv.lamps) {
+      if (s.phase === 'play') {
+        const r = LIGHT_MIN + (LIGHT_MAX - LIGHT_MIN) * Math.max(0, 1 - s.lit / LIGHT_TIME) + Math.sin(t * 9) * 2;
+        const dark = Math.min(1, (t - s.startedAt) / 1.2) * 0.97;
+        const g = ctx.createRadialGradient(s.x, s.y, r * 0.5, s.x, s.y, r);
+        g.addColorStop(0, 'rgba(3,4,9,0)');
+        g.addColorStop(1, `rgba(3,4,9,${dark})`);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+      }
+      lv.lamps.forEach(([lx, ly], i) => {
+        if (s.lamps.includes(i)) return;
+        const glow = ctx.createRadialGradient(lx, ly, 2, lx, ly, 46 + Math.sin(t * 6 + i) * 4);
+        glow.addColorStop(0, 'rgba(251,146,60,0.55)');
+        glow.addColorStop(1, 'rgba(251,146,60,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(lx - 52, ly - 52, 104, 104);
+        // 등불 몸통과 불꽃
+        ctx.strokeStyle = '#FDBA74';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(lx - 8, ly - 9, 16, 19);
+        ctx.beginPath(); ctx.arc(lx, ly - 10, 5, Math.PI, 0); ctx.stroke();
+        ctx.fillStyle = '#F59E0B';
+        ctx.beginPath(); ctx.ellipse(lx, ly + 1, 3.5, 6 + Math.sin(t * 11 + i), 0, 0, Math.PI * 2); ctx.fill();
+      });
+    }
 
     ctx.textAlign = 'right';
     ctx.fillStyle = 'rgba(170,180,203,0.7)';
@@ -948,7 +1029,7 @@ export default function BallPass() {
                 onKeyUp={(e) => { if (e.code === 'Space') e.preventDefault(); }}
                 className={`cursor-pointer rounded-full border px-3 py-1.5 text-sm transition hover:border-cyan/60 ${i === hud.level ? 'border-cyan bg-cyan/10 text-ink' : 'border-line bg-panel text-ink-3 hover:text-ink'}`}
               >
-                {kind === 'practice' ? i + 1 : `${i + 1 - PRACTICE_COUNT}. ${lv.name}`}
+                {kind === 'practice' ? i + 1 : <>{i + 1 - PRACTICE_COUNT}<span className={i === hud.level ? '' : 'max-sm:sr-only'}>. {lv.name}</span></>}
                 {hud.best[i] !== null && <span className="ml-1 text-lime">✓</span>}
               </button>
             ))}

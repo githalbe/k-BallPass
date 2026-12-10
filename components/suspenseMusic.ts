@@ -93,6 +93,14 @@ export class SuspenseMusic {
     o.stop(t + 0.65);
   }
 
+  /** 등불을 먹었을 때: 맑은 종소리 두 번 */
+  chime() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    this.note(this.master, 'sine', hz(81), ctx.currentTime, 0.5, 0.2);
+    this.note(this.master, 'sine', hz(86), ctx.currentTime + 0.1, 0.7, 0.2);
+  }
+
   /** 탭을 가리면 멈추고, 돌아오면 이어서 튼다 */
   setHidden(hidden: boolean) {
     if (!this.ctx) return;
