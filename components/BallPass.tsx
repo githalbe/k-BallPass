@@ -875,7 +875,18 @@ export default function BallPass() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    // 넓은 화면(PC · 태블릿)에서는 스크롤 없이 게임이 다 보이도록 창 높이에 맞춰 폭을 줄인다
+    const fitHeight = () => {
+      const box = canvas.parentElement;
+      if (!box) return;
+      if (window.innerWidth < 640) { box.style.maxWidth = ''; return; }
+      const top = box.getBoundingClientRect().top + window.scrollY;
+      const pads = window.matchMedia('(pointer: coarse)').matches ? 160 : 0; // 손으로 하는 기기는 조작 버튼 자리까지 남긴다
+      const room = window.innerHeight - top - pads - 16;
+      box.style.maxWidth = `${Math.round(Math.max(480, (room * W) / H))}px`;
+    };
     const fit = () => {
+      fitHeight();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const cw = canvas.clientWidth;
       canvas.width = Math.round(cw * dpr);
@@ -885,6 +896,8 @@ export default function BallPass() {
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(canvas);
+    if (canvas.parentElement?.parentElement) ro.observe(canvas.parentElement.parentElement); // 위쪽 버튼 줄 수가 바뀔 때
+    window.addEventListener('resize', fit);
 
     let raf = 0;
     let last = now();
@@ -928,7 +941,7 @@ export default function BallPass() {
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); };
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener('resize', fit); };
   }, [draw, step]);
 
   useEffect(() => {
@@ -982,7 +995,7 @@ export default function BallPass() {
   const best = hud.best[hud.level];
 
   return (
-    <main className="relative mx-auto flex min-h-dvh w-full max-w-[1040px] flex-col gap-4 px-3 py-5 sm:px-6 sm:py-8">
+    <main className="relative mx-auto flex min-h-dvh w-full max-w-[1040px] flex-col gap-4 px-3 py-5 sm:gap-3 sm:px-6 sm:py-4">
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div>
           <p className="mb-2 font-mono text-[11px] tracking-[0.3em] text-ink-3">HOLD · CHARGE · ESCAPE</p>
@@ -1015,7 +1028,7 @@ export default function BallPass() {
 
       <nav className="flex flex-wrap items-center gap-2" aria-label="스테이지 고르기">
         {(['practice', 'challenge'] as const).map((kind) => (
-          <div key={kind} className="flex flex-wrap items-center gap-1.5">
+          <div key={kind} className={`flex flex-wrap items-center gap-1.5 sm:gap-1 ${kind === 'challenge' ? 'sm:order-last sm:w-full' : ''}`}>
             <span className={`mr-0.5 text-xs ${kind === 'practice' ? 'text-lime' : 'text-amber'}`}>
               {kind === 'practice' ? '익히기' : '도전'} <span className="font-mono text-[10px] opacity-70">{kind === 'practice' ? 'PRACTICE' : 'CHALLENGE'}</span>
             </span>
@@ -1027,7 +1040,7 @@ export default function BallPass() {
                 onClick={(e) => { restart(i); e.currentTarget.blur(); }}
                 onKeyDown={(e) => { if (e.code === 'Space') e.preventDefault(); }}
                 onKeyUp={(e) => { if (e.code === 'Space') e.preventDefault(); }}
-                className={`cursor-pointer rounded-full border px-3 py-1.5 text-sm transition hover:border-cyan/60 ${i === hud.level ? 'border-cyan bg-cyan/10 text-ink' : 'border-line bg-panel text-ink-3 hover:text-ink'}`}
+                className={`cursor-pointer rounded-full border px-3 py-1.5 text-sm transition hover:border-cyan/60 sm:px-2 sm:py-1 sm:text-[13px] ${i === hud.level ? 'border-cyan bg-cyan/10 text-ink' : 'border-line bg-panel text-ink-3 hover:text-ink'}`}
               >
                 {kind === 'practice' ? i + 1 : <>{i + 1 - PRACTICE_COUNT}<span className={i === hud.level ? '' : 'max-sm:sr-only'}>. {lv.name}</span></>}
                 {hud.best[i] !== null && <span className="ml-1 text-lime">✓</span>}
@@ -1044,7 +1057,7 @@ export default function BallPass() {
         </div>
       </nav>
 
-      <section className="relative overflow-hidden rounded-2xl border border-line bg-panel shadow-[0_20px_60px_-20px_rgba(0,0,0,0.7)]">
+      <section className="relative mx-auto w-full overflow-hidden rounded-2xl border border-line bg-panel shadow-[0_20px_60px_-20px_rgba(0,0,0,0.7)]">
         <canvas
           ref={canvasRef}
           className="block aspect-[8/5] w-full touch-none select-none"
