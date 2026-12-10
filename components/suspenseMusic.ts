@@ -2,12 +2,16 @@
    긴장감 있는 배경 음악 (직접 만든 곡, 음원 파일 없이 브라우저에서 합성)
    - 낮게 깔리는 지속음 + 심장 박동 + 째깍 소리 + 반음으로 조여 오는 저음 반복
    - 달리는 동안 소리가 다 들어오고, 공이 벽에 가까울수록 소리가 밝아지며 떨리는 고음이 커진다
+   - 오래 버틸수록, 벽에 가까울수록 빨라진다. 날카로운 현 소리와 밀려오는 바람 소리가 조여 온다
    --------------------------------------------------------------- */
 
 export type MusicMood = 'ready' | 'play' | 'crash' | 'clear';
 
-const BPM = 104;
-const STEP = 60 / BPM / 4; // 16분음표 길이(초)
+const BPM_READY = 92; // 출발 전 (분당 박자 수)
+const BPM_PLAY = 122; // 출발 직후
+const BPM_TIME = 26; // 버틴 시간에 따라 더해지는 빠르기
+const BPM_DANGER = 10; // 벽에 닿기 직전에 더해지는 빠르기
+const RAMP = 40; // 이만큼(초) 버티면 가장 빨라진다
 const AHEAD = 0.25; // 이만큼 앞서 예약해 두어 화면이 잠깐 버벅여도 끊기지 않게 한다
 const VOLUME = 0.5;
 
@@ -17,6 +21,9 @@ const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 const ROOTS = [50, 50, 51, 50, 46, 46, 45, 49];
 // 한 마디(16칸) 저음 반복: 뿌리음에서 몇 반음 위인지, null 은 쉼
 const RIFF: (number | null)[] = [0, null, 0, 1, null, 0, null, 3, 0, null, 0, 1, null, 6, 5, null];
+// 날카롭게 긁는 현 소리가 들어오는 칸 (앞 네 마디 / 뒤 네 마디)
+const STABS_A = [6, 14];
+const STABS_B = [3, 6, 11, 14];
 // 드문드문 울리는 높은 종소리: [마디, 칸, 음]
 const BELLS: [number, number, number][] = [[0, 8, 81], [1, 12, 80], [2, 8, 82], [3, 4, 77], [4, 8, 81], [5, 12, 77], [6, 8, 76], [7, 4, 80], [7, 12, 79]];
 
@@ -34,6 +41,7 @@ export class SuspenseMusic {
   private enabled = true;
   private mood: MusicMood = 'ready';
   private danger = 0;
+  private playAt = 0; // 달리기 시작한 때
 
   /** 브라우저는 사용자가 누르기 전에는 소리를 막으므로, 키 · 버튼을 누를 때 부른다 */
   unlock() {
@@ -64,8 +72,8 @@ export class SuspenseMusic {
     if (!this.ctx || Math.abs(d - this.danger) < 0.03) return; // 거의 그대로면 예약을 쌓지 않는다
     this.danger = d;
     const t = this.ctx.currentTime;
-    this.tone.frequency.setTargetAtTime(520 + d * 2000, t, 0.15);
-    this.shiver.gain.setTargetAtTime(d * 0.05, t, 0.15);
+    this.tone.frequency.setTargetAtTime(750 + d * 2600, t, 0.15);
+    this.shiver.gain.setTargetAtTime(d * 0.075, t, 0.12);
   }
 
   /** 탭을 가리면 멈추고, 돌아오면 이어서 튼다 */
@@ -81,7 +89,23 @@ export class SuspenseMusic {
     this.ctx = null;
   }
 
+  /** 0 = 막 출발, 1 = RAMP 초 넘게 버팀 */
+  private heat(t: number) {
+    return this.mood === 'play' ? Math.min(1, Math.max(0, (t - this.playAt) / RAMP)) : 0;
+  }
+
+  /** 16분음표 하나의 길이(초) */
+  private stepLen(t: number) {
+    const bpm = this.mood === 'play' ? BPM_PLAY + BPM_TIME * this.heat(t) + BPM_DANGER * this.danger : BPM_READY;
+    return 60 / bpm / 4;
+  }
+
   private applyMood() {
+    if (this.mood === 'play') {
+      // 출발하면 첫 마디부터 쿵 하고 시작
+      this.playAt = this.ctx!.currentTime;
+      this.pos = 0;
+    }
     const level = this.mood === 'play' ? 1 : this.mood === 'ready' ? 0.3 : 0.08;
     this.layers.gain.setTargetAtTime(level, this.ctx!.currentTime, this.mood === 'play' ? 0.25 : 0.12);
   }
@@ -104,13 +128,13 @@ export class SuspenseMusic {
 
     this.tone = ctx.createBiquadFilter();
     this.tone.type = 'lowpass';
-    this.tone.frequency.value = 520;
+    this.tone.frequency.value = 750;
     this.tone.Q.value = 4;
     this.tone.connect(this.layers);
 
     // 종소리 메아리
     this.echo = ctx.createDelay(1);
-    this.echo.delayTime.value = STEP * 3;
+    this.echo.delayTime.value = 0.36;
     const back = ctx.createGain();
     back.gain.value = 0.45;
     this.echo.connect(back).connect(this.echo);
@@ -158,7 +182,7 @@ export class SuspenseMusic {
       o.start();
     }
 
-    this.noise = ctx.createBuffer(1, Math.round(ctx.sampleRate * 0.1), ctx.sampleRate);
+    this.noise = ctx.createBuffer(1, Math.round(ctx.sampleRate * 2), ctx.sampleRate);
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
 
@@ -175,7 +199,7 @@ export class SuspenseMusic {
     while (this.next < ctx.currentTime + AHEAD) {
       this.playStep(this.pos, this.next);
       this.pos = (this.pos + 1) % (ROOTS.length * 16);
-      this.next += STEP;
+      this.next += this.stepLen(this.next);
     }
   }
 
@@ -183,16 +207,28 @@ export class SuspenseMusic {
     const bar = Math.floor(pos / 16);
     const i = pos % 16;
 
+    const heat = this.heat(t);
+    const playing = this.mood === 'play';
+    const bars = this.stepLen(t) * 16; // 한 마디 길이(초)
+
     // 심장 박동: 쿵-쿵 … 쿵-쿵
-    if (i % 8 === 0) this.thump(t, 0.75);
-    if (i % 8 === 2) this.thump(t, 0.45);
+    if (i % 8 === 0) this.thump(t, 0.8);
+    if (i % 8 === 2) this.thump(t, 0.5);
+
+    if (playing) {
+      // 네 마디마다 낮고 거친 한 방, 그 앞 한 마디는 바람 소리가 밀려온다
+      if (bar % 4 === 0 && i === 0) this.boom(t, ROOTS[bar]);
+      if (bar % 4 === 3 && i === 0) this.riser(t, bars);
+      if ((bar < 4 ? STABS_A : STABS_B).includes(i)) this.stab(t, ROOTS[bar], 0.05 + heat * 0.03);
+    }
 
     const r = RIFF[i];
     if (r !== null) this.note(this.tone, 'sawtooth', hz(ROOTS[bar] + r), t, 0.17, i % 8 === 0 ? 0.3 : 0.2);
 
     // 째깍째깍
     if (i % 4 === 0) this.tick(t, i % 8 === 0 ? 5200 : 3900, 0.16);
-    else if (i % 2 === 0 && bar >= 4) this.tick(t, 6500, 0.07); // 뒤쪽 네 마디는 더 촘촘하게
+    else if (i % 2 === 0) this.tick(t, 6500, 0.08);
+    else if (heat > 0.4) this.tick(t, 7600, 0.05); // 오래 버티면 더 촘촘하게
 
     for (const [b, s, n] of BELLS) {
       if (b === bar && s === i) {
@@ -244,6 +280,36 @@ export class SuspenseMusic {
     n.connect(bp).connect(g).connect(this.layers);
     n.start(t);
     n.stop(t + 0.06);
+  }
+
+  /** 반음씩 붙은 음을 짧게 긁는 현 소리 */
+  private stab(t: number, root: number, vol: number) {
+    for (const n of [24, 25, 30]) this.note(this.layers, 'sawtooth', hz(root + n), t, 0.11, vol);
+  }
+
+  /** 낮고 거칠게 울리는 한 방: 뿌리음과 반음 위 음이 부딪힌다 */
+  private boom(t: number, root: number) {
+    for (const n of [-12, -11, 0]) this.note(this.tone, 'sawtooth', hz(root + n), t, 1.5, 0.22);
+  }
+
+  /** 다음 마디로 밀려 올라가는 바람 소리 */
+  private riser(t: number, len: number) {
+    const ctx = this.ctx!;
+    const n = ctx.createBufferSource();
+    const bp = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    n.buffer = this.noise;
+    n.loop = true;
+    bp.type = 'bandpass';
+    bp.Q.value = 3;
+    bp.frequency.setValueAtTime(300, t);
+    bp.frequency.exponentialRampToValueAtTime(4200, t + len);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.22, t + len * 0.97);
+    g.gain.linearRampToValueAtTime(0, t + len);
+    n.connect(bp).connect(g).connect(this.layers);
+    n.start(t);
+    n.stop(t + len + 0.02);
   }
 
   /** 부딪힌 순간: 아래로 떨어지는 묵직한 한 방 */
