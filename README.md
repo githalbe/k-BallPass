@@ -1,4 +1,4 @@
-# 간당볼 (GANDANG BALL)
+# 간당간당볼 (GANDANG BALL)
 
 배포: https://gandangball.vercel.app (옛 주소 https://k-ballpass.vercel.app 도 열린다)
 

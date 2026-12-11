@@ -7,7 +7,7 @@ import {
 import { SuspenseMusic } from './suspenseMusic';
 
 /* ---------------------------------------------------------------
-   간당볼(GANDANG BALL, 옛 이름 K-볼패스): 미로 탈출
+   간당간당볼(GANDANG BALL, 옛 이름 K-볼패스): 미로 탈출
    - 스페이스바를 누르고 있으면 위로 미는 힘(차지)이 점점 세지고,
      떼면 그 힘이 서서히 빠지면서 중력에 끌려 내려온다.
    - A / D 로 좌우로 움직인다.
@@ -1010,13 +1010,13 @@ export default function BallPass() {
         <div>
           <p className="mb-2 font-mono text-[11px] tracking-[0.3em] text-ink-3">GANDANG BALL<span className="max-sm:hidden"> · CUTTING IT CLOSE!</span></p>
           <h1 className="font-display text-[40px] sm:text-[56px]">
-            <span ref={logoRef} className="logo" data-live="false" role="img" aria-label="간당볼">
-              <span className="logo-base" aria-hidden>간당볼</span>
-              <span className="logo-fill" aria-hidden>간당볼</span>
+            <span ref={logoRef} className="logo" data-live="false" role="img" aria-label="간당간당볼">
+              <span className="logo-base" aria-hidden>간당간당볼</span>
+              <span className="logo-fill" aria-hidden>간당간당볼</span>
               <span className="logo-bar" aria-hidden />
             </span>
           </h1>
-          <p className="mt-4 text-sm text-ink-2">벽에 닿을 듯 말 듯 간당간당! 힘을 모았다 뺐다 하며 미로를 빠져나가세요!</p>
+          <p className="mt-4 text-sm text-ink-2">벽에 닿을 듯 말 듯! 힘을 모았다 뺐다 하며 미로를 빠져나가세요!</p>
         </div>
         <div className="flex flex-wrap items-stretch gap-2">
         <button
