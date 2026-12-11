@@ -42,6 +42,8 @@ const FUEL_FILL = 0.9; // 판에 타면 이 시간(초) 만에 가득 찬다
 const FUEL_DOT = 0.35; // 숫자를 먹으면 채워지는 양 (가득 = 1)
 const TIP_TIME = 3; // 시작 안내를 보여 주는 시간(초). 그 뒤에는 사라져 맵이 다 보인다
 const DOT_R = 17; // 숫자 동그라미 반지름
+const GLIDE_G = 0.6; // glide 스테이지: 힘을 빼고 옆으로 가는 동안 걸리는 중력의 비율
+const GLIDE_FALL = 60; // 그동안 떨어지는 속도가 이보다 빠르면 여기까지 부드럽게 늦춘다
 const HIT_R = BALL_R - 2; // 벽 판정은 보이는 공보다 살짝 작게 (스치는 정도는 봐준다)
 const HOVER = GRAVITY / THRUST_MAX; // 이만큼의 힘이면 제자리에 떠 있다
 // 저장 이름은 옛 이름(kballpass) 그대로 둔다: 바꾸면 저장된 기록이 사라진다
@@ -71,6 +73,8 @@ interface Level {
   zone?: [number, number, number, number]; // 있으면 이 네모(x, y, 너비, 높이)에 들어가면 탈출 성공
   walls: Seg[];
   dots?: [number, number][]; // 순서대로 먹어야 하는 숫자 ①②③ … 다 먹어야 출구가 열린다
+  reach?: number; // 숫자를 먹는 거리 (없으면 공이 동그라미에 닿을 때). 있으면 그 범위를 고리로 그린다
+  glide?: boolean; // 옆으로 움직이는 동안 천천히 떨어진다
   blocks?: [number, number, number, number][]; // 체크무늬 장애물 (x, y, 너비, 높이): 닿으면 아웃
   movers?: Mover[]; // 움직이는 장애물
   goalR?: number; // 출구 동그라미 반지름 (없으면 GOAL_R)
@@ -299,7 +303,8 @@ const LEVELS: Level[] = [
     name: '움직이는 판', en: 'MOVING PLATES', kind: 'challenge',
     tip: '움직이는 판에 올라타 연료를 채우며, ①~⑤ 를 먹고 위로!',
     hint: [480, 235], start: [461, 535], goal: [880, 108], zone: [831, 50, 100, 116],
-    dots: [[172, 384], [785, 268], [315, 258], [250, 112], [498, 62]],
+    glide: true, reach: 42,
+    dots: [[185, 372], [775, 252], [312, 242], [252, 92], [498, 70]],
     plates: [
       { x: 470, y: 496, w: 120, amp: 190, period: 11, phase: 0.5 },
       { x: 575, y: 380, w: 120, amp: 115, period: 8 },
@@ -313,7 +318,7 @@ const LEVELS: Level[] = [
       [130, 575, 398, 575], [525, 575, 829, 575], // 바닥 (가운데는 출발 구멍)
       [405, 25, 405, 88], [591, 25, 591, 88], // ⑤ 가 있는 칸
       [205, 146, 300, 146], // ④ 받침
-      [203, 297, 392, 297], [392, 225, 392, 297], // ③ 을 감싼 ㄴ 모양 벽
+      [203, 297, 392, 297], [392, 245, 392, 297], // ③ 을 감싼 ㄴ 모양 벽
       [740, 306, 829, 306], // ② 받침
       [130, 420, 215, 420], // ① 받침
     ],
@@ -505,9 +510,11 @@ export default function BallPass() {
       // 판을 타고 있으면 판의 움직임을 빼고 계산한 뒤 다시 더한다 (가만히 있으면 판과 같이 간다)
       const carry = lv.plates && s.ride >= 0 ? plateAt(lv.plates[s.ride], s.clock).vx : 0;
       s.vx -= carry;
-      s.vy += (GRAVITY - s.thrust * THRUST_MAX) * dt;
-      s.vy *= 1 - VY_DRAG * dt;
       const side = (s.holdRight ? 1 : 0) - (s.holdLeft ? 1 : 0);
+      const glide = !!lv.glide && side !== 0 && !s.holdUp && s.ride < 0;
+      s.vy += (GRAVITY * (glide ? GLIDE_G : 1) - s.thrust * THRUST_MAX) * dt;
+      s.vy *= 1 - VY_DRAG * dt;
+      if (glide && s.vy > GLIDE_FALL) s.vy += (GLIDE_FALL - s.vy) * Math.min(1, 10 * dt);
       if (side) s.vx += side * (s.vx * side < 0 ? SIDE_ACCEL + SIDE_TURN : SIDE_ACCEL) * dt;
       else s.vx *= 1 - (s.ride >= 0 ? SIDE_DRAG * 3 : SIDE_DRAG) * dt;
       s.vx = clamp(s.vx, -SIDE_MAX, SIDE_MAX) + carry;
@@ -558,7 +565,7 @@ export default function BallPass() {
       // 다음 차례 숫자만 먹을 수 있다
       const dots = lv.dots ?? [];
       const nd = dots[s.got];
-      if (nd && Math.hypot(s.x - nd[0], s.y - nd[1]) <= DOT_R + BALL_R) {
+      if (nd && Math.hypot(s.x - nd[0], s.y - nd[1]) <= (lv.reach ?? DOT_R + BALL_R)) {
         s.got += 1;
         s.fuel = Math.min(FUEL_MAX, s.fuel + FUEL_MAX * FUEL_DOT);
         burst(nd[0], nd[1], ['#FACC15', '#FDE68A', '#EEF2FA'], 24);
@@ -788,6 +795,13 @@ export default function BallPass() {
     // 숫자: 다음 차례는 반짝이고, 먹은 것은 흐리게 체크
     (lv.dots ?? []).forEach(([dx, dy], i) => {
       const eaten = i < s.got, next = i === s.got;
+      if (next && lv.reach) {
+        // 공이 이 고리에 닿기만 해도 먹는다
+        ctx.strokeStyle = 'rgba(250,204,21,0.6)';
+        ctx.fillStyle = 'rgba(250,204,21,0.12)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(dx, dy, lv.reach - BALL_R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
       ctx.save();
       ctx.globalAlpha = eaten ? 0.25 : next ? 1 : 0.55;
       if (next) { ctx.shadowColor = 'rgba(250,204,21,0.8)'; ctx.shadowBlur = 16; }
