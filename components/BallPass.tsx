@@ -51,8 +51,9 @@ const HOVER = GRAVITY / THRUST_MAX; // 이만큼의 힘이면 제자리에 떠 �
 // 저장 이름은 옛 이름(kballpass) 그대로 둔다: 바꾸면 저장된 기록이 사라진다
 const MUSIC_KEY = 'kballpass.music'; // 배경 음악을 껐으면 'off'
 const STAGE_KEY = 'kballpass.stage'; // 마지막에 고른 스테이지
-const BEST_KEY = 'kballpass.best.v3'; // 스테이지 순서대로 저장한다. 순서를 바꾸면 이름도 바꾸고 옛 기록을 옮긴다
-const OLD_BEST_KEY = 'kballpass.best.v2'; // 도전 2 가 지그재그, 3 이 기둥 숲이던 때의 기록
+const BEST_KEY = 'kballpass.best.v4'; // 스테이지 순서대로 저장한다. 순서를 바꾸면 이름도 바꾸고 옛 기록을 옮긴다
+const V3_BEST_KEY = 'kballpass.best.v3'; // 익히기 4 가 '왼쪽 → 아래로' 통로이던 때의 기록
+const V2_BEST_KEY = 'kballpass.best.v2'; // 도전 2 가 지그재그, 3 이 기둥 숲이던 때의 기록
 
 type Seg = [number, number, number, number];
 type Hue = 0 | 1 | 2; // 빨강 · 파랑 · 노랑
@@ -159,15 +160,22 @@ const LEVELS: Level[] = [
     ],
   },
   {
-    name: '익히기 4', en: 'LEFT & DOWN', kind: 'practice',
-    tip: '살짝씩 눌러 떠 있으면서 A 로 왼쪽, 그다음 힘을 빼고 아래로!',
-    // 쉽게: 통로를 넓게(약 190)
-    hint: [700, 450], start: [790, 195], goal: [375, 575], zone: [285, 540, 180, 60],
+    // 사용자가 그린 T 모양 도면: 아래 왼쪽 S 에서 올라가 ①②③④ 를 차례로 먹고, 칸막이 오른쪽 아래 출구로 내려온다
+    name: '익히기 4', en: 'T ROOM', kind: 'practice',
+    tip: '①→②→③→④ 차례로 먹고 아래 출구로!',
+    hint: [490, 300], start: [391, 497], goal: [568, 558], zone: [486, 525, 164, 66], reach: 36,
+    dots: [[467, 105], [158, 134], [832, 128], [476, 345]],
+    blocks: [[430, 190, 64, 12]], // 가운데 검은 막대
     walls: [
-      [280, 100, 870, 100], // 천장
-      [280, 100, 280, 560], // 내려가는 통로 왼쪽 벽
-      [470, 290, 870, 290], // 오른쪽 통로 바닥
-      [470, 290, 470, 560], // 내려가는 통로 오른쪽 벽
+      [60, 20, 258, 50], [258, 50, 902, 50], // 천장 (왼쪽 끝이 비스듬히 올라간다)
+      [60, 20, 60, 214], [60, 214, 311, 214], // 왼쪽 팔
+      [902, 50, 902, 209], [694, 209, 902, 209], // 오른쪽 팔
+      [311, 214, 311, 522], [694, 209, 694, 522], // 가운데 기둥 칸
+      [311, 522, 339, 522], [446, 522, 486, 522], [650, 522, 694, 522], // 바닥 (출발 구멍과 출구)
+      [470, 412, 470, 522], // 출발점과 출구 사이 칸막이
+      [311, 274, 394, 274], // 왼쪽 선반
+      [157, 167, 157, 188], // ② 아래 짧은 막대
+      [640, 128, 708, 128], // ③ 왼쪽 선반
     ],
   },
   // ---- 도전 ----
@@ -428,16 +436,24 @@ function freshState(level: number): GameState {
   };
 }
 
-// 도전 2 와 3 의 순서를 바꾼 뒤 처음 열 때 한 번: 최고 기록과 마지막에 고른 스테이지를 새 자리로 옮긴다
+// 스테이지가 바뀐 뒤 처음 열 때 한 번: 옛 기록을 새 자리로 옮긴다
 function moveOldRecords() {
-  const a = PRACTICE_COUNT + 1, b = PRACTICE_COUNT + 2;
-  const old: unknown = JSON.parse(localStorage.getItem(OLD_BEST_KEY) || '[]');
-  const v = Array.isArray(old) ? LEVELS.map((_, i) => (old[i] as number | null | undefined) ?? null) : [];
-  if (v.length) [v[a], v[b]] = [v[b], v[a]];
+  const read = (key: string) => {
+    const v: unknown = JSON.parse(localStorage.getItem(key) || '[]');
+    return LEVELS.map((_, i) => (Array.isArray(v) && typeof v[i] === 'number' ? (v[i] as number) : null));
+  };
+  let v = read(V3_BEST_KEY);
+  if (localStorage.getItem(V3_BEST_KEY) === null) {
+    // v2: 도전 2 와 3 의 순서가 지금과 반대
+    const a = PRACTICE_COUNT + 1, b = PRACTICE_COUNT + 2;
+    v = read(V2_BEST_KEY);
+    [v[a], v[b]] = [v[b], v[a]];
+    const last = localStorage.getItem(STAGE_KEY);
+    if (last === String(a)) localStorage.setItem(STAGE_KEY, String(b));
+    else if (last === String(b)) localStorage.setItem(STAGE_KEY, String(a));
+  }
+  v[PRACTICE_COUNT - 1] = null; // 익히기 4 는 새 도면으로 바뀌어 옛 기록을 쓰지 않는다
   localStorage.setItem(BEST_KEY, JSON.stringify(v));
-  const last = localStorage.getItem(STAGE_KEY);
-  if (last === String(a)) localStorage.setItem(STAGE_KEY, String(b));
-  else if (last === String(b)) localStorage.setItem(STAGE_KEY, String(a));
 }
 
 function loadBest(): (number | null)[] {
@@ -902,7 +918,7 @@ export default function BallPass() {
       ctx.setLineDash([]);
     }
     for (const [bx, by, bw, bh] of blocksAt(lv, s.clock)) {
-      const c = bw / 2;
+      const c = Math.min(bw, bh) / 2;
       ctx.save();
       ctx.shadowColor = 'rgba(244,63,94,0.6)';
       ctx.shadowBlur = 10;
@@ -910,8 +926,8 @@ export default function BallPass() {
       ctx.fillRect(bx, by, bw, bh);
       ctx.restore();
       ctx.fillStyle = '#F43F5E';
-      for (let r = 0; r * c < bh - 0.5; r++) for (let k = 0; k < 2; k++) {
-        if ((r + k) % 2 === 0) ctx.fillRect(bx + k * c, by + r * c, c, Math.min(c, bh - r * c));
+      for (let r = 0; r * c < bh - 0.5; r++) for (let k = 0; k * c < bw - 0.5; k++) {
+        if ((r + k) % 2 === 0) ctx.fillRect(bx + k * c, by + r * c, Math.min(c, bw - k * c), Math.min(c, bh - r * c));
       }
       ctx.strokeStyle = '#F43F5E';
       ctx.lineWidth = 1.5;
