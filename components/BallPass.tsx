@@ -862,8 +862,14 @@ export default function BallPass() {
 
   useEffect(() => {
     bestRef.current = loadBest();
-    // 새로 고쳐도 마지막에 고른 스테이지에서 다시 시작
-    try {
+    // 공유 링크(?stage=1 → 도전 1)로 들어오면 그 스테이지를 연다.
+    // 주소는 바로 정리해서, 다른 스테이지로 옮긴 뒤 새로 고쳐도 되돌아오지 않게 한다
+    const linked = Number(new URLSearchParams(window.location.search).get('stage'));
+    if (Number.isInteger(linked) && linked >= 1 && linked <= LEVELS.length - PRACTICE_COUNT) {
+      try { localStorage.setItem(STAGE_KEY, String(PRACTICE_COUNT + linked - 1)); } catch { /* 무시 */ }
+      st.current = freshState(PRACTICE_COUNT + linked - 1);
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+    } else try {
       const last = Number(localStorage.getItem(STAGE_KEY));
       if (Number.isInteger(last) && last > 0 && last < LEVELS.length) st.current = freshState(last);
     } catch { /* 무시 */ }
