@@ -7,7 +7,7 @@ import {
 import { SuspenseMusic } from './suspenseMusic';
 
 /* ---------------------------------------------------------------
-   K-볼패스(K-BallPass): 미로 탈출
+   간당볼(GANDANG BALL, 옛 이름 K-볼패스): 미로 탈출
    - 스페이스바를 누르고 있으면 위로 미는 힘(차지)이 점점 세지고,
      떼면 그 힘이 서서히 빠지면서 중력에 끌려 내려온다.
    - A / D 로 좌우로 움직인다.
@@ -40,6 +40,7 @@ const TIP_TIME = 3; // 시작 안내를 보여 주는 시간(초). 그 뒤에는
 const DOT_R = 17; // 숫자 동그라미 반지름
 const HIT_R = BALL_R - 2; // 벽 판정은 보이는 공보다 살짝 작게 (스치는 정도는 봐준다)
 const HOVER = GRAVITY / THRUST_MAX; // 이만큼의 힘이면 제자리에 떠 있다
+// 저장 이름은 옛 이름(kballpass) 그대로 둔다: 바꾸면 저장된 기록이 사라진다
 const MUSIC_KEY = 'kballpass.music'; // 배경 음악을 껐으면 'off'
 const STAGE_KEY = 'kballpass.stage'; // 마지막에 고른 스테이지
 const BEST_KEY = 'kballpass.best.v2'; // 익히기 스테이지가 앞에 붙으며 순서가 바뀌어 새 이름으로 저장
@@ -1007,15 +1008,15 @@ export default function BallPass() {
     <main className="relative mx-auto flex min-h-dvh w-full max-w-[1040px] flex-col gap-4 px-3 py-5 sm:gap-3 sm:px-6 sm:py-4">
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div>
-          <p className="mb-2 font-mono text-[11px] tracking-[0.3em] text-ink-3">HOLD · CHARGE · ESCAPE</p>
+          <p className="mb-2 font-mono text-[11px] tracking-[0.3em] text-ink-3">GANDANG BALL<span className="max-sm:hidden"> · CUTTING IT CLOSE!</span></p>
           <h1 className="font-display text-[40px] sm:text-[56px]">
-            <span ref={logoRef} className="logo" data-live="false" role="img" aria-label="K-BallPass">
-              <span className="logo-base" aria-hidden>K-BallPass</span>
-              <span className="logo-fill" aria-hidden>K-BallPass</span>
+            <span ref={logoRef} className="logo" data-live="false" role="img" aria-label="간당볼">
+              <span className="logo-base" aria-hidden>간당볼</span>
+              <span className="logo-fill" aria-hidden>간당볼</span>
               <span className="logo-bar" aria-hidden />
             </span>
           </h1>
-          <p className="mt-4 text-sm text-ink-2">K-볼패스 · 힘을 모았다 뺐다 하며 벽에 닿지 않고 미로를 빠져나가세요!</p>
+          <p className="mt-4 text-sm text-ink-2">벽에 닿을 듯 말 듯 간당간당! 힘을 모았다 뺐다 하며 미로를 빠져나가세요!</p>
         </div>
         <div className="flex flex-wrap items-stretch gap-2">
         <button
