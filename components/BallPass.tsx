@@ -44,6 +44,8 @@ const TIP_TIME = 3; // 시작 안내를 보여 주는 시간(초). 그 뒤에는
 const DOT_R = 17; // 숫자 동그라미 반지름
 const GLIDE_G = 0.6; // glide 스테이지: 힘을 빼고 옆으로 가는 동안 걸리는 중력의 비율
 const GLIDE_FALL = 60; // 그동안 떨어지는 속도가 이보다 빠르면 여기까지 부드럽게 늦춘다
+const GLIDE_RISE = 60; // 올라가던 속도가 이보다 빠르면 여기까지 바로 줄인다 (위로 가다가 옆으로 꺾을 때 더 솟지 않게)
+const PAD_EDGE = 14; // 화면 버튼의 경계에서 이 거리(px) 안을 누르면 양쪽 버튼을 함께 누른 것으로 친다
 const HIT_R = BALL_R - 2; // 벽 판정은 보이는 공보다 살짝 작게 (스치는 정도는 봐준다)
 const HOVER = GRAVITY / THRUST_MAX; // 이만큼의 힘이면 제자리에 떠 있다
 // 저장 이름은 옛 이름(kballpass) 그대로 둔다: 바꾸면 저장된 기록이 사라진다
@@ -304,7 +306,7 @@ const LEVELS: Level[] = [
     tip: '움직이는 판에 올라타 연료를 채우며, ①~⑤ 를 먹고 위로!',
     hint: [480, 235], start: [461, 535], goal: [880, 108], zone: [831, 50, 100, 116],
     glide: true, reach: 42,
-    dots: [[185, 372], [775, 252], [312, 242], [252, 92], [498, 70]],
+    dots: [[185, 372], [312, 242], [775, 252], [252, 92], [498, 70]],
     plates: [
       { x: 470, y: 496, w: 120, amp: 190, period: 11, phase: 0.5 },
       { x: 575, y: 380, w: 120, amp: 115, period: 8 },
@@ -318,8 +320,8 @@ const LEVELS: Level[] = [
       [130, 575, 398, 575], [525, 575, 829, 575], // 바닥 (가운데는 출발 구멍)
       [405, 25, 405, 88], [591, 25, 591, 88], // ⑤ 가 있는 칸
       [205, 146, 300, 146], // ④ 받침
-      [203, 297, 392, 297], [392, 245, 392, 297], // ③ 을 감싼 ㄴ 모양 벽
-      [740, 306, 829, 306], // ② 받침
+      [203, 297, 392, 297], [392, 245, 392, 297], // ② 를 감싼 ㄴ 모양 벽
+      [740, 306, 829, 306], // ③ 받침
       [130, 420, 215, 420], // ① 받침
     ],
   },
@@ -338,6 +340,7 @@ interface GameState {
   x: number; y: number; vx: number; vy: number;
   thrust: number;
   holdUp: boolean; holdLeft: boolean; holdRight: boolean;
+  lastSide: 1 | -1; // 좌우를 함께 누르고 있으면 나중에 누른 쪽으로 간다
   startedAt: number; elapsed: number;
   trail: Vec[];
   lastTrail: Vec[];
@@ -394,7 +397,7 @@ function freshState(level: number): GameState {
   const [x, y] = LEVELS[level].start;
   return {
     level, phase: 'ready', x, y, vx: 0, vy: 0, thrust: HOVER, // 처음엔 제자리에 뜰 만큼 힘을 채워 두고 출발
-    holdUp: false, holdLeft: false, holdRight: false,
+    holdUp: false, holdLeft: false, holdRight: false, lastSide: 1,
     startedAt: 0, elapsed: 0, trail: [{ x, y }], lastTrail: [], particles: [], got: 0, lit: 0, lamps: [], fuel: FUEL_MAX, ride: -1, shown: 1, popAt: 0, wait: 0, clock: 0,
   };
 }
@@ -411,6 +414,9 @@ export default function BallPass() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const logoRef = useRef<HTMLSpanElement>(null);
   const gaugeRef = useRef<HTMLDivElement>(null);
+  const padsRef = useRef<HTMLDivElement>(null);
+  const upPadRef = useRef<HTMLDivElement>(null); // 가운데 칸(힘 버튼): 화면 버튼의 좌우 경계를 잰다
+  const touchRef = useRef(new Map<number, Dir[]>()); // 화면을 누르고 있는 손가락마다 눌린 버튼
   const gaugeNumRef = useRef<HTMLSpanElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
   const st = useRef<GameState>(freshState(0));
@@ -433,8 +439,8 @@ export default function BallPass() {
   const setKey = useCallback((key: Dir, on: boolean) => {
     const s = st.current;
     if (key === 'up') s.holdUp = on;
-    if (key === 'left') s.holdLeft = on;
-    if (key === 'right') s.holdRight = on;
+    if (key === 'left') { if (on && !s.holdLeft) s.lastSide = -1; s.holdLeft = on; }
+    if (key === 'right') { if (on && !s.holdRight) s.lastSide = 1; s.holdRight = on; }
     // 처음 누르는 순간 출발
     if (on && s.phase === 'ready') {
       s.phase = 'play';
@@ -510,11 +516,12 @@ export default function BallPass() {
       // 판을 타고 있으면 판의 움직임을 빼고 계산한 뒤 다시 더한다 (가만히 있으면 판과 같이 간다)
       const carry = lv.plates && s.ride >= 0 ? plateAt(lv.plates[s.ride], s.clock).vx : 0;
       s.vx -= carry;
-      const side = (s.holdRight ? 1 : 0) - (s.holdLeft ? 1 : 0);
+      const side = s.holdRight && s.holdLeft ? s.lastSide : (s.holdRight ? 1 : 0) - (s.holdLeft ? 1 : 0);
       const glide = !!lv.glide && side !== 0 && !s.holdUp && s.ride < 0;
       s.vy += (GRAVITY * (glide ? GLIDE_G : 1) - s.thrust * THRUST_MAX) * dt;
       s.vy *= 1 - VY_DRAG * dt;
       if (glide && s.vy > GLIDE_FALL) s.vy += (GLIDE_FALL - s.vy) * Math.min(1, 10 * dt);
+      if (glide && s.vy < -GLIDE_RISE) s.vy += (-GLIDE_RISE - s.vy) * Math.min(1, 20 * dt);
       if (side) s.vx += side * (s.vx * side < 0 ? SIDE_ACCEL + SIDE_TURN : SIDE_ACCEL) * dt;
       else s.vx *= 1 - (s.ride >= 0 ? SIDE_DRAG * 3 : SIDE_DRAG) * dt;
       s.vx = clamp(s.vx, -SIDE_MAX, SIDE_MAX) + carry;
@@ -1123,16 +1130,44 @@ export default function BallPass() {
     };
   }, [nextLevel, restart, setKey, toggleMusic]);
 
+  // 화면 버튼: 손가락을 떼지 않고 옆 버튼으로 밀어도 넘어가고, 두 버튼의 경계를 누르면 둘 다 눌린다.
+  // (오른손 엄지 하나로 '힘' 과 '▶' 를 함께 쓸 수 있게) 위아래로 조금 벗어나는 것은 봐준다
+  const padKeys = (x: number): Dir[] => {
+    const mid = upPadRef.current?.getBoundingClientRect();
+    if (!mid) return [];
+    const l = mid.left - 6, r = mid.right + 6; // 버튼 사이 틈의 가운데
+    const keys: Dir[] = [];
+    if (x < l + PAD_EDGE) keys.push('left');
+    if (x > l - PAD_EDGE && x < r + PAD_EDGE) keys.push('up');
+    if (x > r - PAD_EDGE) keys.push('right');
+    return keys;
+  };
+  const touch = (id: number, next: Dir[]) => {
+    const all = touchRef.current;
+    const before = new Set([...all.values()].flat());
+    if (next.length) all.set(id, next); else all.delete(id);
+    const after = new Set([...all.values()].flat());
+    for (const k of before) if (!after.has(k)) setKey(k, false);
+    for (const k of after) if (!before.has(k)) setKey(k, true);
+    padsRef.current?.querySelectorAll<HTMLElement>('[data-pad]').forEach((el) => { el.dataset.on = String(after.has(el.dataset.pad as Dir)); });
+  };
   const pad = (key: Dir) => ({
+    pad: key,
     onPointerDown: (e: RPointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 잡을 수 없는 포인터면 그냥 둔다 */ }
       const ph = st.current.phase;
       if (ph === 'crash' || ph === 'clear') return;
-      setKey(key, true);
+      touch(e.pointerId, key === 'down' ? ['down'] : padKeys(e.clientX));
     },
-    onPointerUp: () => setKey(key, false),
-    onPointerCancel: () => setKey(key, false),
+    onPointerMove: (e: RPointerEvent<HTMLButtonElement>) => {
+      const held = touchRef.current.get(e.pointerId);
+      if (!held || held[0] === 'down') return;
+      const next = padKeys(e.clientX);
+      if (next.join() !== held.join()) touch(e.pointerId, next);
+    },
+    onPointerUp: (e: RPointerEvent<HTMLButtonElement>) => touch(e.pointerId, []),
+    onPointerCancel: (e: RPointerEvent<HTMLButtonElement>) => touch(e.pointerId, []),
   });
 
   const overlay = hud.phase === 'crash' || hud.phase === 'clear';
@@ -1239,9 +1274,9 @@ export default function BallPass() {
         )}
       </section>
 
-      <div className="grid grid-cols-[1fr_1.4fr_1fr] gap-3">
+      <div ref={padsRef} className="grid grid-cols-[1fr_1.4fr_1fr] gap-3">
         <PadButton label="왼쪽 A" {...pad('left')} height="h-full">◀<small>A</small></PadButton>
-        <div className="flex flex-col gap-2">
+        <div ref={upPadRef} className="flex flex-col gap-2">
           <PadButton label="위로 힘 SPACE" {...pad('up')} big>▲ 힘<small>SPACE</small></PadButton>
           {/* 힘을 주지 않고 출발만 시킨다 (익히기 3처럼 내려가며 시작할 때) */}
           <PadButton label="힘 없이 아래로 출발 S" {...pad('down')} height="h-11" row>▼ 출발<small>S</small></PadButton>
@@ -1265,26 +1300,27 @@ function Stat({ label, en, children }: { label: string; en: string; children: Re
   );
 }
 
-function PadButton({ label, big, row, height = 'h-20', children, onPointerDown, onPointerUp, onPointerCancel }: {
+function PadButton({ label, pad, big, row, height = 'h-20', children, ...on }: {
   label: string;
+  pad: Dir;
   big?: boolean;
   row?: boolean; // 글자와 키 이름을 한 줄로 (낮은 버튼용)
   height?: string;
   children: ReactNode;
   onPointerDown: (e: RPointerEvent<HTMLButtonElement>) => void;
-  onPointerUp: () => void;
-  onPointerCancel: () => void;
+  onPointerMove: (e: RPointerEvent<HTMLButtonElement>) => void;
+  onPointerUp: (e: RPointerEvent<HTMLButtonElement>) => void;
+  onPointerCancel: (e: RPointerEvent<HTMLButtonElement>) => void;
 }) {
   return (
     <button
       type="button"
       aria-label={label}
-      onPointerDown={onPointerDown}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerCancel}
+      data-pad={pad}
+      {...on}
       onContextMenu={(e: RMouseEvent) => e.preventDefault()}
       onKeyDown={(e: RKeyboardEvent) => { if (e.code === 'Space' || e.code === 'Enter') e.preventDefault(); }}
-      className={`flex ${height} ${row ? 'flex-row gap-2 text-base' : 'flex-col gap-0.5'} touch-none select-none items-center justify-center rounded-2xl border border-line bg-panel font-display text-ink transition active:border-amber active:bg-panel-2 active:text-amber [&_small]:font-mono [&_small]:text-[11px] [&_small]:text-ink-3 ${row ? '' : big ? 'text-2xl' : 'text-xl'}`}
+      className={`flex ${height} ${row ? 'flex-row gap-2 text-base' : 'flex-col gap-0.5'} touch-none select-none items-center justify-center rounded-2xl border border-line bg-panel font-display text-ink transition data-[on=true]:border-amber data-[on=true]:bg-panel-2 data-[on=true]:text-amber [&_small]:font-mono [&_small]:text-[11px] [&_small]:text-ink-3 ${row ? '' : big ? 'text-2xl' : 'text-xl'}`}
     >
       {children}
     </button>
