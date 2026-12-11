@@ -1,6 +1,6 @@
 # 간당볼 (GANDANG BALL)
 
-배포: https://k-ballpass.vercel.app
+배포: https://gandangball.vercel.app (옛 주소 https://k-ballpass.vercel.app 도 열린다)
 
 힘을 모았다 뺐다 하며 공을 위아래로, 좌우로 움직여 벽에 닿지 않고 미로를 빠져나가는 웹게임.
 
