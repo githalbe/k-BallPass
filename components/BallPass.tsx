@@ -36,6 +36,7 @@ const WARP_R = 22; // 보라색 문 반지름
 const WARP_WAIT = 0.7; // 순간 이동한 뒤 잠깐 멈춰 있는 시간(초)
 const LIGHT_MAX = 240, LIGHT_MIN = 95; // 어두운 판에서 공 둘레가 보이는 거리
 const LIGHT_TIME = 13; // 가장 어두워질 때까지 걸리는 시간(초)
+const TIP_TIME = 3; // 시작 안내를 보여 주는 시간(초). 그 뒤에는 사라져 맵이 다 보인다
 const DOT_R = 17; // 숫자 동그라미 반지름
 const HIT_R = BALL_R - 2; // 벽 판정은 보이는 공보다 살짝 작게 (스치는 정도는 봐준다)
 const HOVER = GRAVITY / THRUST_MAX; // 이만큼의 힘이면 제자리에 떠 있다
@@ -795,7 +796,9 @@ export default function BallPass() {
     ctx.fillText(lv.kind === 'practice' ? `PRACTICE · ${lv.name}` : `STAGE ${s.level + 1 - PRACTICE_COUNT} · ${lv.name}`, W - 14, H - 14);
 
     // 시작 안내
-    if (s.phase === 'ready') {
+    if (s.phase === 'ready' && s.clock < TIP_TIME) {
+      const fade = Math.min(1, (TIP_TIME - s.clock) / 0.4); // 마지막 0.4초 동안 흐려진다
+      ctx.globalAlpha = fade;
       const [hx, hy0] = lv.hint;
       const sub = '누를수록 힘이 차고, 떼면 빠져요 · 벽에 닿으면 게임 아웃';
       // 글자가 화면보다 길면 글자 크기를 줄여 상자 안에 맞춘다
@@ -813,7 +816,7 @@ export default function BallPass() {
       roundRect(ctx, bx, by, bw, bh, 12);
       ctx.fill();
       const cx = bx + bw / 2;
-      ctx.globalAlpha = 0.7 + Math.sin(t * 4) * 0.25;
+      ctx.globalAlpha = (0.7 + Math.sin(t * 4) * 0.25) * fade;
       ctx.textAlign = 'center';
       ctx.fillStyle = '#EEF2FA';
       ctx.font = `${big}px ${font}`;
