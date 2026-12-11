@@ -42,7 +42,7 @@ const FUEL_FILL = 0.9; // 판에 타면 이 시간(초) 만에 가득 찬다
 const FUEL_DOT = 0.35; // 숫자를 먹으면 채워지는 양 (가득 = 1)
 const TIP_TIME = 3; // 시작 안내를 보여 주는 시간(초). 그 뒤에는 사라져 맵이 다 보인다
 const DOT_R = 17; // 숫자 동그라미 반지름
-const GLIDE_G = 0.6; // glide 스테이지: 힘을 빼고 옆으로 가는 동안 걸리는 중력의 비율
+const GLIDE_G = 0.6; // 힘을 빼고 옆으로 가는 동안 걸리는 중력의 비율 (방향을 바꿀 때 폭 떨어지지 않게)
 const GLIDE_FALL = 60; // 그동안 떨어지는 속도가 이보다 빠르면 여기까지 부드럽게 늦춘다
 const GLIDE_RISE = 60; // 올라가던 속도가 이보다 빠르면 여기까지 바로 줄인다 (위로 가다가 옆으로 꺾을 때 더 솟지 않게)
 const PAD_EDGE = 14; // 화면 버튼의 경계에서 이 거리(px) 안을 누르면 양쪽 버튼을 함께 누른 것으로 친다
@@ -76,7 +76,6 @@ interface Level {
   walls: Seg[];
   dots?: [number, number][]; // 순서대로 먹어야 하는 숫자 ①②③ … 다 먹어야 출구가 열린다
   reach?: number; // 숫자를 먹는 거리 (없으면 공이 동그라미에 닿을 때). 있으면 그 범위를 고리로 그린다
-  glide?: boolean; // 옆으로 움직이는 동안 천천히 떨어진다
   blocks?: [number, number, number, number][]; // 체크무늬 장애물 (x, y, 너비, 높이): 닿으면 아웃
   movers?: Mover[]; // 움직이는 장애물
   goalR?: number; // 출구 동그라미 반지름 (없으면 GOAL_R)
@@ -305,7 +304,7 @@ const LEVELS: Level[] = [
     name: '움직이는 판', en: 'MOVING PLATES', kind: 'challenge',
     tip: '움직이는 판에 올라타 연료를 채우며, ①~⑤ 를 먹고 위로!',
     hint: [480, 235], start: [461, 535], goal: [880, 108], zone: [831, 50, 100, 116],
-    glide: true, reach: 42,
+    reach: 42,
     dots: [[185, 372], [312, 242], [775, 252], [252, 92], [498, 70]],
     plates: [
       { x: 470, y: 496, w: 120, amp: 190, period: 11, phase: 0.5 },
@@ -517,7 +516,7 @@ export default function BallPass() {
       const carry = lv.plates && s.ride >= 0 ? plateAt(lv.plates[s.ride], s.clock).vx : 0;
       s.vx -= carry;
       const side = s.holdRight && s.holdLeft ? s.lastSide : (s.holdRight ? 1 : 0) - (s.holdLeft ? 1 : 0);
-      const glide = !!lv.glide && side !== 0 && !s.holdUp && s.ride < 0;
+      const glide = side !== 0 && !s.holdUp && s.ride < 0;
       s.vy += (GRAVITY * (glide ? GLIDE_G : 1) - s.thrust * THRUST_MAX) * dt;
       s.vy *= 1 - VY_DRAG * dt;
       if (glide && s.vy > GLIDE_FALL) s.vy += (GLIDE_FALL - s.vy) * Math.min(1, 10 * dt);
