@@ -36,6 +36,10 @@ const WARP_R = 22; // 보라색 문 반지름
 const WARP_WAIT = 0.7; // 순간 이동한 뒤 잠깐 멈춰 있는 시간(초)
 const LIGHT_MAX = 240, LIGHT_MIN = 95; // 어두운 판에서 공 둘레가 보이는 거리
 const LIGHT_TIME = 13; // 가장 어두워질 때까지 걸리는 시간(초)
+const PLATE_H = 12; // 타는 판 두께
+const FUEL_MAX = 5; // 판이 있는 스테이지의 연료: 힘 100% 로 5초, 떠 있기만 하면 약 11초
+const FUEL_FILL = 0.9; // 판에 타면 이 시간(초) 만에 가득 찬다
+const FUEL_DOT = 0.35; // 숫자를 먹으면 채워지는 양 (가득 = 1)
 const TIP_TIME = 3; // 시작 안내를 보여 주는 시간(초). 그 뒤에는 사라져 맵이 다 보인다
 const DOT_R = 17; // 숫자 동그라미 반지름
 const HIT_R = BALL_R - 2; // 벽 판정은 보이는 공보다 살짝 작게 (스치는 정도는 봐준다)
@@ -52,6 +56,9 @@ interface Mover {
   period: number; // 한 번 오가는 시간(초)
   phase?: number; // 시작 위치 (0~1 바퀴)
 }
+
+// 올라타는 판: 좌우로 오가고, 위에서 내려앉으면 같이 움직인다. 아래에서는 뚫고 올라갈 수 있다
+interface Plate { x: number; y: number; w: number; amp: number; period: number; phase?: number } // x 는 오가는 길의 가운데, y 는 윗면
 
 interface Level {
   name: string;
@@ -71,6 +78,7 @@ interface Level {
   planets?: { x: number; y: number; r: number }[]; // 속이 찬 행성 그림 (부딪히는 벽은 walls 에 따로 둔다)
   space?: boolean; // 별이 빛나는 우주 배경
   rocks?: [number, number][][]; // 속을 채워 그리는 바위 (부딪히는 벽은 walls 에 따로 둔다)
+  plates?: Plate[]; // 있으면 연료가 생긴다. 하나에 올라타는 순간 다음 판이 나타난다
   lamps?: [number, number][]; // 있으면 어두운 판: 공 둘레만 보이고 점점 어두워지며, 등불을 먹으면 다시 밝아진다
 }
 
@@ -286,6 +294,30 @@ const LEVELS: Level[] = [
     ],
     walls: [...chain(CAVE_OUT), ...chain(CAVE_MID)],
   },
+  {
+    // 그린 도면: 판에 올라타 연료를 채우고, 타는 순간 나타나는 다음 판으로 옮겨 타며 위로 올라간다
+    name: '움직이는 판', en: 'MOVING PLATES', kind: 'challenge',
+    tip: '움직이는 판에 올라타 연료를 채우며, ①~⑤ 를 먹고 위로!',
+    hint: [480, 235], start: [461, 535], goal: [880, 108], zone: [831, 50, 100, 116],
+    dots: [[172, 384], [785, 268], [315, 258], [250, 112], [498, 62]],
+    plates: [
+      { x: 470, y: 496, w: 120, amp: 190, period: 11, phase: 0.5 },
+      { x: 575, y: 380, w: 120, amp: 115, period: 8 },
+      { x: 615, y: 180, w: 120, amp: 120, period: 8, phase: 0.5 },
+    ],
+    walls: [
+      [130, 25, 829, 25], // 천장
+      [130, 25, 130, 575], // 왼쪽 벽
+      [829, 25, 829, 48], // 출구 위
+      [829, 168, 829, 575], // 출구 아래 오른쪽 벽
+      [130, 575, 398, 575], [525, 575, 829, 575], // 바닥 (가운데는 출발 구멍)
+      [405, 25, 405, 88], [591, 25, 591, 88], // ⑤ 가 있는 칸
+      [205, 146, 300, 146], // ④ 받침
+      [203, 297, 392, 297], [392, 225, 392, 297], // ③ 을 감싼 ㄴ 모양 벽
+      [740, 306, 829, 306], // ② 받침
+      [130, 420, 215, 420], // ① 받침
+    ],
+  },
 ];
 const PRACTICE_COUNT = LEVELS.filter((l) => l.kind === 'practice').length;
 
@@ -308,6 +340,10 @@ interface GameState {
   got: number; // 먹은 숫자 개수
   lit: number; // 등불을 먹은 뒤(또는 출발한 뒤) 지난 시간
   lamps: number[]; // 먹은 등불 번호
+  fuel: number; // 남은 연료 (판이 있는 스테이지만 쓴다)
+  ride: number; // 지금 타고 있는 판 번호 (-1 이면 공중)
+  shown: number; // 나타난 판 개수
+  popAt: number; // 마지막 판이 나타난 시각 (s.clock)
   wait: number; // 순간 이동 뒤 남은 멈춤 시간
   clock: number; // 움직이는 장애물의 시계 (부딪히면 멈춘다)
 }
@@ -336,6 +372,12 @@ function blocksAt(lv: Level, clock: number): [number, number, number, number][] 
   return [...(lv.blocks ?? []), ...moving];
 }
 
+// 지금 시각의 판 가운데 x 와 옆으로 가는 빠르기
+function plateAt({ x, amp, period, phase = 0 }: Plate, clock: number) {
+  const a = (clock / period + phase) * Math.PI * 2;
+  return { cx: x + amp * Math.sin(a), vx: ((amp * Math.PI * 2) / period) * Math.cos(a) };
+}
+
 function segDist(px: number, py: number, [x1, y1, x2, y2]: Seg) {
   const dx = x2 - x1, dy = y2 - y1;
   const len2 = dx * dx + dy * dy || 1;
@@ -348,7 +390,7 @@ function freshState(level: number): GameState {
   return {
     level, phase: 'ready', x, y, vx: 0, vy: 0, thrust: HOVER, // 처음엔 제자리에 뜰 만큼 힘을 채워 두고 출발
     holdUp: false, holdLeft: false, holdRight: false,
-    startedAt: 0, elapsed: 0, trail: [{ x, y }], lastTrail: [], particles: [], got: 0, lit: 0, lamps: [], wait: 0, clock: 0,
+    startedAt: 0, elapsed: 0, trail: [{ x, y }], lastTrail: [], particles: [], got: 0, lit: 0, lamps: [], fuel: FUEL_MAX, ride: -1, shown: 1, popAt: 0, wait: 0, clock: 0,
   };
 }
 
@@ -457,16 +499,40 @@ export default function BallPass() {
       s.wait -= dt;
     } else if (s.phase === 'play') {
       // 힘 더하기 / 빼기
-      s.thrust = clamp(s.thrust + (s.holdUp ? CHARGE_UP : -CHARGE_DOWN) * dt, 0, 1);
+      const dry = !!lv.plates && s.fuel <= 0; // 연료가 없으면 눌러도 힘이 나지 않는다
+      s.thrust = clamp(s.thrust + (s.holdUp && !dry ? CHARGE_UP : -CHARGE_DOWN) * dt, 0, 1);
+      if (lv.plates && s.ride < 0) s.fuel = Math.max(0, s.fuel - s.thrust * dt);
+      // 판을 타고 있으면 판의 움직임을 빼고 계산한 뒤 다시 더한다 (가만히 있으면 판과 같이 간다)
+      const carry = lv.plates && s.ride >= 0 ? plateAt(lv.plates[s.ride], s.clock).vx : 0;
+      s.vx -= carry;
       s.vy += (GRAVITY - s.thrust * THRUST_MAX) * dt;
       s.vy *= 1 - VY_DRAG * dt;
       const side = (s.holdRight ? 1 : 0) - (s.holdLeft ? 1 : 0);
       if (side) s.vx += side * (s.vx * side < 0 ? SIDE_ACCEL + SIDE_TURN : SIDE_ACCEL) * dt;
-      else s.vx *= 1 - SIDE_DRAG * dt;
-      s.vx = clamp(s.vx, -SIDE_MAX, SIDE_MAX);
+      else s.vx *= 1 - (s.ride >= 0 ? SIDE_DRAG * 3 : SIDE_DRAG) * dt;
+      s.vx = clamp(s.vx, -SIDE_MAX, SIDE_MAX) + carry;
       s.vy = clamp(s.vy, -VY_UP_MAX, VY_DOWN_MAX);
       s.x += s.vx * dt;
+      const feet = s.y + BALL_R;
       s.y += s.vy * dt;
+
+      // 판: 위에서 내려오다 윗면에 닿으면 올라탄다. 처음 타는 판이면 다음 판이 나타난다
+      if (lv.plates) {
+        s.ride = s.vy < 0 ? -1 : lv.plates.findIndex((p, i) => i < s.shown && feet <= p.y + 0.5 && s.y + BALL_R >= p.y
+          && Math.abs(s.x - plateAt(p, s.clock).cx) <= p.w / 2 + 3);
+        if (s.ride >= 0) {
+          s.y = lv.plates[s.ride].y - BALL_R;
+          s.vy = 0;
+          s.fuel = Math.min(FUEL_MAX, s.fuel + (FUEL_MAX / FUEL_FILL) * dt);
+          if (s.ride === s.shown - 1 && s.shown < lv.plates.length) {
+            s.shown += 1;
+            s.popAt = s.clock;
+            const np = lv.plates[s.shown - 1];
+            burst(plateAt(np, s.clock).cx, np.y, ['#A3E635', '#22D3EE', '#EEF2FA'], 26);
+            musicRef.current?.chime();
+          }
+        }
+      }
 
       const last = s.trail[s.trail.length - 1];
       if (!last || Math.hypot(last.x - s.x, last.y - s.y) > 3) s.trail.push({ x: s.x, y: s.y });
@@ -494,6 +560,7 @@ export default function BallPass() {
       const nd = dots[s.got];
       if (nd && Math.hypot(s.x - nd[0], s.y - nd[1]) <= DOT_R + BALL_R) {
         s.got += 1;
+        s.fuel = Math.min(FUEL_MAX, s.fuel + FUEL_MAX * FUEL_DOT);
         burst(nd[0], nd[1], ['#FACC15', '#FDE68A', '#EEF2FA'], 24);
       }
       if (hitWall || out) crash();
@@ -647,6 +714,51 @@ export default function BallPass() {
       ctx.fillText('워프 WARP', ax, ay - WARP_R - 8);
     }
 
+    // 올라타는 판: 오가는 길은 점선, 새로 나타난 판은 커지며 나온다
+    lv.plates?.slice(0, s.shown).forEach((p, i) => {
+      const { cx, vx } = plateAt(p, s.clock);
+      const pop = i > 0 && i === s.shown - 1 ? clamp((s.clock - s.popAt) / 0.35, 0.1, 1) : 1;
+      const on = s.ride === i, w = p.w * pop;
+      ctx.strokeStyle = 'rgba(163,230,53,0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath(); ctx.moveTo(p.x - p.amp - p.w / 2, p.y + PLATE_H / 2); ctx.lineTo(p.x + p.amp + p.w / 2, p.y + PLATE_H / 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.save();
+      ctx.shadowColor = on ? 'rgba(250,204,21,0.9)' : 'rgba(163,230,53,0.7)';
+      ctx.shadowBlur = on ? 20 : 12;
+      ctx.fillStyle = on ? '#FACC15' : '#A3E635';
+      roundRect(ctx, cx - w / 2, p.y, w, PLATE_H, 5);
+      ctx.fill();
+      ctx.restore();
+      // 가는 쪽을 알려 주는 화살촉
+      const d = vx < 0 ? -1 : 1;
+      ctx.strokeStyle = 'rgba(10,16,34,0.7)';
+      ctx.lineWidth = 2;
+      for (const k of [-10, 0, 10]) {
+        ctx.beginPath(); ctx.moveTo(cx + k * pop - d * 2, p.y + 3); ctx.lineTo(cx + k * pop + d * 2, p.y + 6); ctx.lineTo(cx + k * pop - d * 2, p.y + 9); ctx.stroke();
+      }
+    });
+
+    // 연료통: 왼쪽 빈자리에 세워 그린다
+    if (lv.plates) {
+      const f = s.fuel / FUEL_MAX, x = 52, y = 190, w = 26, h = 230;
+      const low = f < 0.3, col = low ? '#F43F5E' : f < 0.6 ? '#FACC15' : '#22D3EE';
+      ctx.fillStyle = '#16203A';
+      roundRect(ctx, x, y, w, h, 8); ctx.fill();
+      ctx.globalAlpha = low ? 0.65 + Math.sin(t * 14) * 0.35 : 1;
+      ctx.fillStyle = col;
+      if (f > 0.02) { roundRect(ctx, x + 3, y + 3 + (h - 6) * (1 - f), w - 6, (h - 6) * f, Math.min(6, ((h - 6) * f) / 2)); ctx.fill(); }
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = low ? '#F43F5E' : 'rgba(170,180,203,0.5)';
+      ctx.lineWidth = 1.5;
+      roundRect(ctx, x, y, w, h, 8); ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = low ? '#FB7185' : '#AAB4CB';
+      ctx.font = `600 ${13 * fs}px ${font}`;
+      ctx.fillText('연료', x + w / 2, y - 12);
+    }
+
     // 체크무늬 장애물
     for (const { box: [x, y, w, h], dx, dy } of lv.movers ?? []) {
       // 오가는 길을 점선으로
@@ -754,6 +866,15 @@ export default function BallPass() {
         ctx.beginPath(); ctx.arc(s.x, s.y, BALL_R + 6, -Math.PI / 2, -Math.PI / 2 + s.thrust * Math.PI * 2); ctx.stroke();
         ctx.lineCap = 'butt';
       }
+    }
+
+    // 연료가 줄면 공 밑에도 작은 막대로 알려 준다
+    if (lv.plates && s.phase === 'play' && s.fuel < FUEL_MAX * 0.6) {
+      const f = s.fuel / FUEL_MAX;
+      ctx.fillStyle = 'rgba(10,16,34,0.85)';
+      ctx.fillRect(s.x - 17, s.y - 29, 34, 6);
+      ctx.fillStyle = f < 0.3 ? '#F43F5E' : '#FACC15';
+      ctx.fillRect(s.x - 16, s.y - 28, 32 * f, 4);
     }
 
     for (const p of s.particles) {
