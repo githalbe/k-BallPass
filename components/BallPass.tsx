@@ -55,6 +55,10 @@ const BEST_KEY = 'kballpass.best.v3'; // 스테이지 순서대로 저장한다.
 const OLD_BEST_KEY = 'kballpass.best.v2'; // 도전 2 가 지그재그, 3 이 기둥 숲이던 때의 기록
 
 type Seg = [number, number, number, number];
+type Hue = 0 | 1 | 2; // 빨강 · 파랑 · 노랑
+const HUES = ['#EF4136', '#2374E1', '#F5B301']; // 물감 색
+const HUES_DARK = ['#B3241B', '#1553A8', '#B07B00']; // 같은 색의 진한 테두리
+const GATE_HALF = 4; // 색깔 문 두께의 절반
 interface Mover {
   box: [number, number, number, number]; // 가운데에 있을 때의 (x, y, 너비, 높이)
   dx: number; dy: number; // 가운데에서 이만큼씩 양쪽으로 오간다
@@ -85,6 +89,7 @@ interface Level {
   space?: boolean; // 별이 빛나는 우주 배경
   rocks?: [number, number][][]; // 속을 채워 그리는 바위 (부딪히는 벽은 walls 에 따로 둔다)
   plates?: Plate[]; // 있으면 연료가 생긴다. 하나에 올라타는 순간 다음 판이 나타난다
+  paint?: { gates: [...Seg, Hue][]; pots: [number, number, Hue][] }; // 있으면 밝은 도화지 판: 물감 통에 닿으면 공의 색이 바뀌고, 같은 색 문만 지나간다
   lamps?: [number, number][]; // 있으면 어두운 판: 공 둘레만 보이고 점점 어두워지며, 등불을 먹으면 다시 밝아진다
 }
 
@@ -325,13 +330,33 @@ const LEVELS: Level[] = [
       [130, 420, 215, 420], // ① 받침
     ],
   },
+  {
+    // 여섯 칸을 뱀처럼 돈다. 칸마다 물감 통으로 색을 바꾸고, 엉뚱한 색에 닿으면 다시 칠해야 한다
+    name: '색깔 문', en: 'COLOR DOORS', kind: 'challenge',
+    tip: '물감에 닿으면 공 색이 바뀌어요. 같은 색 문만 통과!',
+    hint: [450, 300], start: [190, 515], goal: [893, 165], zone: [843, 95, 100, 140],
+    paint: {
+      pots: [[190, 420, 0], [112, 112, 1], [440, 190, 0], [530, 92, 1], [385, 495, 2], [522, 508, 1], [785, 495, 0], [640, 105, 1], [775, 225, 2]],
+      gates: [
+        [135, 300, 245, 300, 0], [320, 110, 320, 220, 1], [380, 300, 520, 300, 1], [580, 380, 580, 490, 2], [655, 300, 765, 300, 0], [840, 100, 840, 230, 1],
+        [320, 380, 320, 490, 2], [580, 110, 580, 220, 2], // 지금 색으로는 못 지나가는 지름길
+      ],
+    },
+    walls: [
+      [60, 40, 840, 40], [60, 40, 60, 560], [60, 560, 840, 560], // 바깥
+      [840, 40, 840, 100], [840, 230, 840, 560],
+      [60, 300, 135, 300], [245, 300, 380, 300], [520, 300, 655, 300], [765, 300, 840, 300], // 위아래 칸 사이
+      [320, 40, 320, 110], [320, 220, 320, 380], [320, 490, 320, 560],
+      [580, 40, 580, 110], [580, 220, 580, 380], [580, 490, 580, 560],
+    ],
+  },
 ];
 const PRACTICE_COUNT = LEVELS.filter((l) => l.kind === 'practice').length;
 
 type Phase = 'ready' | 'play' | 'crash' | 'clear';
 type Dir = 'up' | 'left' | 'right' | 'down'; // down 은 힘을 주지 않고 출발만 시킨다
 
-interface Vec { x: number; y: number }
+interface Vec { x: number; y: number; c?: number } // c: 그때 공의 물감 색
 interface Particle extends Vec { vx: number; vy: number; life: number; max: number; color: string; size: number }
 
 interface GameState {
@@ -348,6 +373,7 @@ interface GameState {
   got: number; // 먹은 숫자 개수
   lit: number; // 등불을 먹은 뒤(또는 출발한 뒤) 지난 시간
   lamps: number[]; // 먹은 등불 번호
+  hue: number; // 공의 물감 색 (-1 이면 아직 색이 없다)
   fuel: number; // 남은 연료 (판이 있는 스테이지만 쓴다)
   ride: number; // 지금 타고 있는 판 번호 (-1 이면 공중)
   shown: number; // 나타난 판 개수
@@ -398,7 +424,7 @@ function freshState(level: number): GameState {
   return {
     level, phase: 'ready', x, y, vx: 0, vy: 0, thrust: HOVER, // 처음엔 제자리에 뜰 만큼 힘을 채워 두고 출발
     holdUp: false, holdLeft: false, holdRight: false, lastSide: 1,
-    startedAt: 0, elapsed: 0, trail: [{ x, y }], lastTrail: [], particles: [], got: 0, lit: 0, lamps: [], fuel: FUEL_MAX, ride: -1, shown: 1, popAt: 0, wait: 0, clock: 0,
+    startedAt: 0, elapsed: 0, trail: [{ x, y }], lastTrail: [], particles: [], got: 0, lit: 0, lamps: [], hue: -1, fuel: FUEL_MAX, ride: -1, shown: 1, popAt: 0, wait: 0, clock: 0,
   };
 }
 
@@ -562,7 +588,7 @@ export default function BallPass() {
       }
 
       const last = s.trail[s.trail.length - 1];
-      if (!last || Math.hypot(last.x - s.x, last.y - s.y) > 3) s.trail.push({ x: s.x, y: s.y });
+      if (!last || Math.hypot(last.x - s.x, last.y - s.y) > 3) s.trail.push({ x: s.x, y: s.y, c: s.hue });
 
       // 힘을 줄 때 아래로 뿜는 불꽃
       if (s.thrust > 0.05 && Math.random() < s.thrust * 0.5) {
@@ -571,6 +597,7 @@ export default function BallPass() {
 
       // 벽 · 화면 끝에 닿으면 아웃, 출구에 닿으면 성공
       const hitWall = lv.walls.some((w) => segDist(s.x, s.y, w) <= HIT_R + WALL_HALF)
+        || (lv.paint?.gates.some(([x1, y1, x2, y2, c]) => c !== s.hue && segDist(s.x, s.y, [x1, y1, x2, y2]) <= HIT_R + GATE_HALF) ?? false)
         || blocksAt(lv, s.clock).some(([bx, by, bw, bh]) => Math.hypot(s.x - clamp(s.x, bx, bx + bw), s.y - clamp(s.y, by, by + bh)) <= HIT_R);
       const out = s.x < HIT_R || s.x > W - HIT_R || s.y < HIT_R || s.y > H - HIT_R;
       // 등불: 순서 없이 먹을 수 있고, 먹으면 다시 밝아진다
@@ -582,6 +609,13 @@ export default function BallPass() {
         burst(lx, ly, ['#F59E0B', '#FACC15', '#FDBA74'], 26);
         musicRef.current?.chime();
       });
+      // 물감 통: 닿으면 공의 색이 바뀐다 (몇 번이고 다시 쓸 수 있다)
+      for (const [px, py, c] of lv.paint?.pots ?? []) {
+        if (c === s.hue || Math.hypot(s.x - px, s.y - py) > DOT_R + BALL_R) continue;
+        s.hue = c;
+        burst(s.x, s.y, [HUES[c], HUES[c], HUES_DARK[c]], 34);
+        musicRef.current?.chime();
+      }
       // 다음 차례 숫자만 먹을 수 있다
       const dots = lv.dots ?? [];
       const nd = dots[s.got];
@@ -625,8 +659,8 @@ export default function BallPass() {
     const t = now();
 
     const bg = ctx.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, '#0A1022');
-    bg.addColorStop(1, '#111A30');
+    bg.addColorStop(0, lv.paint ? '#FFF6DF' : '#0A1022');
+    bg.addColorStop(1, lv.paint ? '#FDEBC4' : '#111A30');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
@@ -637,7 +671,7 @@ export default function BallPass() {
       }
     }
 
-    ctx.strokeStyle = 'rgba(170,180,203,0.05)';
+    ctx.strokeStyle = lv.paint ? 'rgba(120,90,40,0.08)' : 'rgba(170,180,203,0.05)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = 0; x <= W; x += 40) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); }
@@ -665,8 +699,26 @@ export default function BallPass() {
       }
       ctx.stroke();
     };
-    if (s.phase === 'ready') path(s.lastTrail, 'rgba(170,180,203,0.22)', 1.5);
-    path(s.trail, s.phase === 'crash' ? 'rgba(244,63,94,0.5)' : 'rgba(34,211,238,0.4)', 2);
+    if (lv.paint) {
+      // 공이 지나간 자리가 그 색으로 칠해진다
+      const brush = (pts: Vec[], alpha: number) => {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        for (let i = 0; i < pts.length - 1;) {
+          const c = pts[i].c ?? -1;
+          let j = i + 1;
+          while (j < pts.length - 1 && (pts[j].c ?? -1) === c) j++;
+          path(pts.slice(i, j + 1), c < 0 ? '#CDBB93' : HUES[c], c < 0 ? 3 : 10);
+          i = j;
+        }
+        ctx.restore();
+      };
+      if (s.phase === 'ready') brush(s.lastTrail, 0.18);
+      brush(s.trail, 0.42);
+    } else {
+      if (s.phase === 'ready') path(s.lastTrail, 'rgba(170,180,203,0.22)', 1.5);
+      path(s.trail, s.phase === 'crash' ? 'rgba(244,63,94,0.5)' : 'rgba(34,211,238,0.4)', 2);
+    }
 
     // 동굴 바위
     for (const pts of lv.rocks ?? []) {
@@ -701,8 +753,8 @@ export default function BallPass() {
     // 벽
     ctx.save();
     ctx.shadowColor = lv.lamps ? 'rgba(251,146,60,0.45)' : 'rgba(34,211,238,0.55)';
-    ctx.shadowBlur = 12;
-    ctx.strokeStyle = lv.lamps ? '#D6A77A' : '#7DE3F4';
+    ctx.shadowBlur = lv.paint ? 0 : 12;
+    ctx.strokeStyle = lv.paint ? '#3A2E4D' : lv.lamps ? '#D6A77A' : '#7DE3F4';
     ctx.lineJoin = 'round';
     ctx.lineWidth = WALL_HALF * 2;
     ctx.lineCap = 'round';
@@ -710,6 +762,60 @@ export default function BallPass() {
     for (const [x1, y1, x2, y2] of lv.walls) { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); }
     ctx.stroke();
     ctx.restore();
+
+    // 색깔 문과 물감 통. 색을 가리기 어려운 사람도 알아보게 ●▲■ 모양을 함께 그린다
+    if (lv.paint) {
+      const mark = (x: number, y: number, c: Hue, k: number) => {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        if (c === 0) ctx.arc(x, y, k * 0.9, 0, Math.PI * 2);
+        else if (c === 1) { ctx.moveTo(x, y - k * 1.05); ctx.lineTo(x + k, y + k * 0.75); ctx.lineTo(x - k, y + k * 0.75); ctx.closePath(); }
+        else ctx.rect(x - k * 0.8, y - k * 0.8, k * 1.6, k * 1.6);
+        ctx.fill();
+      };
+      for (const [x1, y1, x2, y2, c] of lv.paint.gates) {
+        const open = c === s.hue;
+        ctx.save();
+        ctx.lineCap = 'butt';
+        if (open) {
+          ctx.globalAlpha = 0.55;
+          ctx.setLineDash([6, 9]);
+          ctx.lineDashOffset = -t * 18;
+        } else {
+          ctx.strokeStyle = HUES_DARK[c];
+          ctx.lineWidth = GATE_HALF * 2 + 3;
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        }
+        ctx.strokeStyle = HUES[c];
+        ctx.lineWidth = open ? 4 : GATE_HALF * 2;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        ctx.setLineDash([]);
+        if (!open) {
+          const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+          ctx.fillStyle = HUES[c];
+          ctx.strokeStyle = HUES_DARK[c];
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(mx, my, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          mark(mx, my, c, 5.5);
+        }
+        ctx.restore();
+      }
+      lv.paint.pots.forEach(([px, py, c], i) => {
+        // 물감이 튄 자국 + 물감 방울
+        ctx.fillStyle = HUES[c];
+        ctx.globalAlpha = 0.16;
+        for (let k = 0; k < 7; k++) {
+          const a = i * 1.7 + k * 0.9, q = 19 + ((i * 5 + k * 7) % 11);
+          ctx.beginPath(); ctx.arc(px + Math.cos(a) * q, py + Math.sin(a) * q, 5 + ((i + k * 3) % 7), 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = c === s.hue ? 0.45 : 1;
+        ctx.strokeStyle = HUES_DARK[c];
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(px, py, DOT_R * (c === s.hue ? 1 : 1 + Math.sin(t * 3 + i) * 0.05), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        mark(px, py, c, 7.5);
+        ctx.globalAlpha = 1;
+      });
+    }
 
     // 순간 이동 문: 들어가는 문은 소용돌이, 나오는 문은 점선 고리
     if (lv.warp) {
@@ -842,8 +948,8 @@ export default function BallPass() {
     const pulse = 1 + Math.sin(t * 4) * 0.08;
     ctx.save();
     ctx.shadowColor = 'rgba(163,230,53,0.7)';
-    ctx.shadowBlur = 18;
-    ctx.strokeStyle = '#A3E635';
+    ctx.shadowBlur = lv.paint ? 0 : 18;
+    ctx.strokeStyle = lv.paint ? '#3F8F12' : '#A3E635';
     if (locked) ctx.globalAlpha = 0.35;
     if (lv.zone) {
       // 통로 끝의 출구 칸: 여기로 빠져나가면 성공
@@ -862,7 +968,7 @@ export default function BallPass() {
       ctx.beginPath(); ctx.arc(gx, gy, (lv.goalR ?? GOAL_R) * 0.6, 0, Math.PI * 2); ctx.fill();
     }
     ctx.restore();
-    ctx.fillStyle = '#A3E635';
+    ctx.fillStyle = lv.paint ? '#2F6F0C' : '#A3E635';
     ctx.font = `600 ${11 * fs}px ${font}`;
     ctx.textAlign = 'center';
     if (lv.zone) ctx.fillText('출구 EXIT', lv.zone[0] + lv.zone[2] / 2, lv.zone[1] + lv.zone[3] / 2 + 4);
@@ -875,7 +981,7 @@ export default function BallPass() {
 
     // 출발점
     const [sx, sy] = lv.start;
-    ctx.strokeStyle = 'rgba(238,242,250,0.25)';
+    ctx.strokeStyle = lv.paint ? 'rgba(58,46,77,0.4)' : 'rgba(238,242,250,0.25)';
     ctx.setLineDash([3, 4]);
     ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(sx, sy, BALL_R + 7, 0, Math.PI * 2); ctx.stroke();
@@ -885,13 +991,14 @@ export default function BallPass() {
     if (s.phase !== 'crash') {
       const g = ctx.createRadialGradient(s.x - 3, s.y - 3, 1, s.x, s.y, BALL_R);
       g.addColorStop(0, '#FFFFFF');
-      g.addColorStop(0.45, '#FDE68A');
-      g.addColorStop(1, '#F59E0B');
+      g.addColorStop(0.45, !lv.paint ? '#FDE68A' : s.hue < 0 ? '#F4EFE6' : HUES[s.hue]);
+      g.addColorStop(1, !lv.paint ? '#F59E0B' : s.hue < 0 ? '#CFC6B5' : HUES_DARK[s.hue]);
       ctx.save();
       ctx.shadowColor = powerColor(s.thrust, 0.9);
-      ctx.shadowBlur = 10 + s.thrust * 16;
+      ctx.shadowBlur = lv.paint ? 0 : 10 + s.thrust * 16;
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.arc(s.x, s.y, BALL_R, 0, Math.PI * 2); ctx.fill();
+      if (lv.paint) { ctx.strokeStyle = '#3A2E4D'; ctx.lineWidth = 2; ctx.stroke(); }
       ctx.restore();
       if (s.thrust > 0.01) {
         ctx.strokeStyle = powerColor(s.thrust);
@@ -947,7 +1054,7 @@ export default function BallPass() {
     }
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = 'rgba(170,180,203,0.7)';
+    ctx.fillStyle = lv.paint ? 'rgba(58,46,77,0.75)' : 'rgba(170,180,203,0.7)';
     ctx.font = `600 ${12 * fs}px ${font}`;
     ctx.fillText(lv.kind === 'practice' ? `PRACTICE · ${lv.name}` : `STAGE ${s.level + 1 - PRACTICE_COUNT} · ${lv.name}`, W - 14, H - 14);
 
@@ -1090,6 +1197,7 @@ export default function BallPass() {
         if (s.phase === 'play') {
           const lv = LEVELS[s.level];
           for (const w of lv.walls) near = Math.min(near, segDist(s.x, s.y, w));
+          for (const [x1, y1, x2, y2, c] of lv.paint?.gates ?? []) if (c !== s.hue) near = Math.min(near, segDist(s.x, s.y, [x1, y1, x2, y2]));
           for (const [bx, by, bw, bh] of blocksAt(lv, s.clock)) near = Math.min(near, Math.hypot(s.x - clamp(s.x, bx, bx + bw), s.y - clamp(s.y, by, by + bh)));
         }
         music.setDanger(clamp(1 - (near - BALL_R) / 45, 0, 1));
