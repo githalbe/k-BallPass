@@ -51,7 +51,8 @@ const HOVER = GRAVITY / THRUST_MAX; // 이만큼의 힘이면 제자리에 떠 �
 // 저장 이름은 옛 이름(kballpass) 그대로 둔다: 바꾸면 저장된 기록이 사라진다
 const MUSIC_KEY = 'kballpass.music'; // 배경 음악을 껐으면 'off'
 const STAGE_KEY = 'kballpass.stage'; // 마지막에 고른 스테이지
-const BEST_KEY = 'kballpass.best.v2'; // 익히기 스테이지가 앞에 붙으며 순서가 바뀌어 새 이름으로 저장
+const BEST_KEY = 'kballpass.best.v3'; // 스테이지 순서대로 저장한다. 순서를 바꾸면 이름도 바꾸고 옛 기록을 옮긴다
+const OLD_BEST_KEY = 'kballpass.best.v2'; // 도전 2 가 지그재그, 3 이 기둥 숲이던 때의 기록
 
 type Seg = [number, number, number, number];
 interface Mover {
@@ -182,19 +183,6 @@ const LEVELS: Level[] = [
     ],
   },
   {
-    name: '지그재그', en: 'ZIGZAG', kind: 'challenge', tip: '스페이스 꾹 → 위로 · A ← · → D', hint: [500, 300],
-    start: [210, 505], goal: [70, 102], zone: [25, 40, 90, 125],
-    walls: [
-      [120, 40, 880, 40],
-      [120, 165, 120, 560], // 왼쪽 벽: 출구 입구를 넓게(위 통로 높이만큼)
-      [880, 40, 880, 560],
-      [120, 560, 880, 560],
-      [120, 165, 710, 165], // 꺾는 곳 폭 140 → 170
-      [290, 295, 880, 295],
-      [120, 425, 710, 425],
-    ],
-  },
-  {
     name: '기둥 숲', en: 'PILLARS', kind: 'challenge', tip: '스페이스 꾹 → 위로 · A ← · → D', hint: [500, 470],
     start: [845, 525], goal: [52, 495], zone: [10, 420, 85, 150],
     walls: [
@@ -206,6 +194,19 @@ const LEVELS: Level[] = [
       [500, 30, 500, 330], // 짧게(360 → 330)
       [700, 570, 700, 260], // 낮추고(220 → 260)
       [830, 330, 900, 330], // 출발 위 선반을 짧게: 기둥과의 틈 90 → 130
+    ],
+  },
+  {
+    name: '지그재그', en: 'ZIGZAG', kind: 'challenge', tip: '스페이스 꾹 → 위로 · A ← · → D', hint: [500, 300],
+    start: [210, 505], goal: [70, 102], zone: [25, 40, 90, 125],
+    walls: [
+      [120, 40, 880, 40],
+      [120, 165, 120, 560], // 왼쪽 벽: 출구 입구를 넓게(위 통로 높이만큼)
+      [880, 40, 880, 560],
+      [120, 560, 880, 560],
+      [120, 165, 710, 165], // 꺾는 곳 폭 140 → 170
+      [290, 295, 880, 295],
+      [120, 425, 710, 425],
     ],
   },
   {
@@ -401,8 +402,21 @@ function freshState(level: number): GameState {
   };
 }
 
+// 도전 2 와 3 의 순서를 바꾼 뒤 처음 열 때 한 번: 최고 기록과 마지막에 고른 스테이지를 새 자리로 옮긴다
+function moveOldRecords() {
+  const a = PRACTICE_COUNT + 1, b = PRACTICE_COUNT + 2;
+  const old: unknown = JSON.parse(localStorage.getItem(OLD_BEST_KEY) || '[]');
+  const v = Array.isArray(old) ? LEVELS.map((_, i) => (old[i] as number | null | undefined) ?? null) : [];
+  if (v.length) [v[a], v[b]] = [v[b], v[a]];
+  localStorage.setItem(BEST_KEY, JSON.stringify(v));
+  const last = localStorage.getItem(STAGE_KEY);
+  if (last === String(a)) localStorage.setItem(STAGE_KEY, String(b));
+  else if (last === String(b)) localStorage.setItem(STAGE_KEY, String(a));
+}
+
 function loadBest(): (number | null)[] {
   try {
+    if (localStorage.getItem(BEST_KEY) === null) moveOldRecords();
     const v: unknown = JSON.parse(localStorage.getItem(BEST_KEY) || '[]');
     if (Array.isArray(v)) return LEVELS.map((_, i) => (typeof v[i] === 'number' ? (v[i] as number) : null));
   } catch { /* 무시 */ }
