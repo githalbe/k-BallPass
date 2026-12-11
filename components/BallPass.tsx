@@ -89,7 +89,8 @@ interface Level {
   planets?: { x: number; y: number; r: number }[]; // 속이 찬 행성 그림 (부딪히는 벽은 walls 에 따로 둔다)
   space?: boolean; // 별이 빛나는 우주 배경
   rocks?: [number, number][][]; // 속을 채워 그리는 바위 (부딪히는 벽은 walls 에 따로 둔다)
-  plates?: Plate[]; // 있으면 연료가 생긴다. 하나에 올라타는 순간 다음 판이 나타난다
+  plates?: Plate[]; // 올라타서 쉬는 판. 하나에 올라타는 순간 다음 판이 나타난다
+  fuel?: boolean; // 연료가 있는 스테이지: 힘을 쓰면 줄고, 판에 타거나 숫자를 먹으면 찬다
   paint?: { gates: [...Seg, Hue][]; pots: [number, number, Hue][] }; // 있으면 밝은 도화지 판: 물감 통에 닿으면 공의 색이 바뀌고, 같은 색 문만 지나간다
   lamps?: [number, number][]; // 있으면 어두운 판: 공 둘레만 보이고 점점 어두워지며, 등불을 먹으면 다시 밝아진다
 }
@@ -162,10 +163,10 @@ const LEVELS: Level[] = [
   {
     // 사용자가 그린 T 모양 도면: 아래 왼쪽 S 에서 올라가 ①②③④ 를 차례로 먹고, 칸막이 오른쪽 아래 출구로 내려온다
     name: '익히기 4', en: 'T ROOM', kind: 'practice',
-    tip: '①→②→③→④ 차례로 먹고 아래 출구로!',
+    tip: '초록 판 위에서는 쉴 수 있어요! ①→④ 차례로 먹고 아래 출구로',
     hint: [490, 300], start: [391, 497], goal: [568, 558], zone: [486, 525, 164, 66], reach: 36,
     dots: [[467, 105], [158, 134], [832, 128], [476, 345]],
-    blocks: [[430, 190, 64, 12]], // 가운데 검은 막대
+    plates: [{ x: 625, y: 190, w: 90, amp: 195, period: 12, phase: 0.75 }], // 쉬는 발판: ① 아래에서 ③ 아래까지 오간다
     walls: [
       [60, 20, 258, 50], [258, 50, 902, 50], // 천장 (왼쪽 끝이 비스듬히 올라간다)
       [60, 20, 60, 214], [60, 214, 311, 214], // 왼쪽 팔
@@ -175,7 +176,7 @@ const LEVELS: Level[] = [
       [470, 412, 470, 522], // 출발점과 출구 사이 칸막이
       [311, 274, 394, 274], // 왼쪽 선반
       [157, 167, 157, 188], // ② 아래 짧은 막대
-      [640, 128, 708, 128], // ③ 왼쪽 선반
+      [655, 128, 695, 128], // ③ 왼쪽 선반 (짧게)
     ],
   },
   // ---- 도전 ----
@@ -316,7 +317,7 @@ const LEVELS: Level[] = [
   {
     // 그린 도면: 판에 올라타 연료를 채우고, 타는 순간 나타나는 다음 판으로 옮겨 타며 위로 올라간다
     name: '움직이는 판', en: 'MOVING PLATES', kind: 'challenge',
-    tip: '움직이는 판에 올라타 연료를 채우며, ①~⑤ 를 먹고 위로!',
+    fuel: true, tip: '움직이는 판에 올라타 연료를 채우며, ①~⑤ 를 먹고 위로!',
     hint: [480, 235], start: [461, 535], goal: [880, 108], zone: [831, 50, 100, 116],
     reach: 42,
     dots: [[185, 372], [312, 242], [775, 252], [252, 92], [498, 70]],
@@ -565,9 +566,9 @@ export default function BallPass() {
       s.wait -= dt;
     } else if (s.phase === 'play') {
       // 힘 더하기 / 빼기
-      const dry = !!lv.plates && s.fuel <= 0; // 연료가 없으면 눌러도 힘이 나지 않는다
+      const dry = !!lv.fuel && s.fuel <= 0; // 연료가 없으면 눌러도 힘이 나지 않는다
       s.thrust = clamp(s.thrust + (s.holdUp && !dry ? CHARGE_UP : -CHARGE_DOWN) * dt, 0, 1);
-      if (lv.plates && s.ride < 0) s.fuel = Math.max(0, s.fuel - s.thrust * dt);
+      if (lv.fuel && s.ride < 0) s.fuel = Math.max(0, s.fuel - s.thrust * dt);
       // 판을 타고 있으면 판의 움직임을 빼고 계산한 뒤 다시 더한다 (가만히 있으면 판과 같이 간다)
       const carry = lv.plates && s.ride >= 0 ? plateAt(lv.plates[s.ride], s.clock).vx : 0;
       s.vx -= carry;
@@ -890,7 +891,7 @@ export default function BallPass() {
     });
 
     // 연료통: 왼쪽 빈자리에 세워 그린다
-    if (lv.plates) {
+    if (lv.fuel) {
       const f = s.fuel / FUEL_MAX, x = 52, y = 190, w = 26, h = 230;
       const low = f < 0.3, col = low ? '#F43F5E' : f < 0.6 ? '#FACC15' : '#22D3EE';
       ctx.fillStyle = '#16203A';
@@ -1026,7 +1027,7 @@ export default function BallPass() {
     }
 
     // 연료가 줄면 공 밑에도 작은 막대로 알려 준다
-    if (lv.plates && s.phase === 'play' && s.fuel < FUEL_MAX * 0.6) {
+    if (lv.fuel && s.phase === 'play' && s.fuel < FUEL_MAX * 0.6) {
       const f = s.fuel / FUEL_MAX;
       ctx.fillStyle = 'rgba(10,16,34,0.85)';
       ctx.fillRect(s.x - 17, s.y - 29, 34, 6);
