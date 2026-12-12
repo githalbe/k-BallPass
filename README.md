@@ -1,6 +1,6 @@
 # 간당간당볼 (GANDANG BALL)
 
-배포: https://solarbang.kr/ball/ (게임방 안). 예전 주소 https://gandangball.vercel.app, https://k-ballpass.vercel.app 으로 오면 그리로 넘어간다(vercel.json 의 host 규칙)
+배포: https://solarbang.kr/ball/ (게임방 안). 예전 주소 https://gandangball.vercel.app, https://k-ballpass.vercel.app 으로 오면 그리로 넘어간다(app/layout.tsx 의 MOVE_HOME: vercel.app 주소에는 vercel.json 의 host 규칙이 듣지 않았다)
 
 힘을 모았다 뺐다 하며 공을 위아래로, 좌우로 움직여 벽에 닿지 않고 미로를 빠져나가는 웹게임.
 

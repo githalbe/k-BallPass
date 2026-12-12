@@ -20,9 +20,15 @@ export const viewport: Viewport = {
   themeColor: '#070A12',
 };
 
+// 예전 주소(vercel.app)로 오면 게임방 안의 간당간당볼로 보낸다. ?stage= 같은 뒤쪽은 그대로 넘긴다
+const MOVE_HOME = `if(/^(gandangball|k-ballpass)\\.vercel\\.app$/.test(location.hostname))location.replace('https://solarbang.kr/ball/'+location.search+location.hash)`;
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ko" className={`${blackHan.variable} ${plexMono.variable} ${plexSans.variable}`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: MOVE_HOME }} />
+      </head>
       <body>{children}</body>
     </html>
   );
