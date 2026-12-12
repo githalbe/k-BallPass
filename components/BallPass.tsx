@@ -41,7 +41,8 @@ const FUEL_MAX = 5; // 판이 있는 스테이지의 연료: 힘 100% 로 5초, 
 const FUEL_FILL = 0.9; // 판에 타면 이 시간(초) 만에 가득 찬다
 const FUEL_DOT = 0.35; // 숫자를 먹으면 채워지는 양 (가득 = 1)
 const TIP_TIME = 3; // 시작 안내를 보여 주는 시간(초). 그 뒤에는 사라져 맵이 다 보인다
-const DOT_R = 17; // 숫자 동그라미 반지름
+const DOT_R = 17; // 색 물감·등불 동그라미 반지름
+const NUM_R = 21; // 먹어야 하는 숫자 동그라미 반지름
 const GLIDE_G = 0.6; // 힘을 빼고 옆으로 가는 동안 걸리는 중력의 비율 (방향을 바꿀 때 폭 떨어지지 않게)
 const GLIDE_FALL = 60; // 그동안 떨어지는 속도가 이보다 빠르면 여기까지 부드럽게 늦춘다
 const GLIDE_RISE = 60; // 올라가던 속도가 이보다 빠르면 여기까지 바로 줄인다 (위로 가다가 옆으로 꺾을 때 더 솟지 않게)
@@ -636,7 +637,7 @@ export default function BallPass() {
       // 다음 차례 숫자만 먹을 수 있다
       const dots = lv.dots ?? [];
       const nd = dots[s.got];
-      if (nd && Math.hypot(s.x - nd[0], s.y - nd[1]) <= (lv.reach ?? DOT_R + BALL_R)) {
+      if (nd && Math.hypot(s.x - nd[0], s.y - nd[1]) <= (lv.reach ?? NUM_R + BALL_R)) {
         s.got += 1;
         s.fuel = Math.min(FUEL_MAX, s.fuel + FUEL_MAX * FUEL_DOT);
         burst(nd[0], nd[1], ['#FACC15', '#FDE68A', '#EEF2FA'], 24);
@@ -949,13 +950,13 @@ export default function BallPass() {
       ctx.globalAlpha = eaten ? 0.25 : next ? 1 : 0.55;
       if (next) { ctx.shadowColor = 'rgba(250,204,21,0.8)'; ctx.shadowBlur = 16; }
       ctx.fillStyle = eaten ? '#3A4560' : next ? '#FACC15' : '#AAB4CB';
-      ctx.beginPath(); ctx.arc(dx, dy, DOT_R * (next ? 1 + Math.sin(t * 5) * 0.08 : 1), 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(dx, dy, NUM_R * (next ? 1 + Math.sin(t * 5) * 0.08 : 1), 0, Math.PI * 2); ctx.fill();
       ctx.restore();
       ctx.globalAlpha = eaten ? 0.4 : 1;
       ctx.fillStyle = '#0A1022';
-      ctx.font = `bold ${17}px ${font}`;
+      ctx.font = `bold ${22}px ${font}`;
       ctx.textAlign = 'center';
-      ctx.fillText(eaten ? '✓' : String(i + 1), dx, dy + 6);
+      ctx.fillText(eaten ? '✓' : String(i + 1), dx, dy + 8);
       ctx.globalAlpha = 1;
     });
     const locked = s.got < (lv.dots?.length ?? 0);
@@ -1313,20 +1314,20 @@ export default function BallPass() {
   const best = hud.best[hud.level];
 
   return (
-    <main className="relative mx-auto flex min-h-dvh w-full max-w-[1040px] flex-col gap-4 px-3 py-5 sm:gap-3 sm:px-6 sm:py-4">
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+    <main className="relative mx-auto flex min-h-dvh w-full max-w-[1040px] flex-col gap-2.5 px-3 py-3 sm:gap-3 sm:px-6 sm:py-4">
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2.5">
         <div>
-          <p className="mb-2 font-mono text-[11px] tracking-[0.3em] text-ink-3">GANDANG BALL<span className="max-sm:hidden"> · CUTTING IT CLOSE!</span></p>
-          <h1 className="font-display text-[40px] sm:text-[56px]">
+          <p className="mb-2 font-mono text-[11px] tracking-[0.3em] text-ink-3 max-sm:hidden">GANDANG BALL<span className="max-sm:hidden"> · CUTTING IT CLOSE!</span></p>
+          <h1 className="font-display text-[30px] sm:text-[56px]">
             <span ref={logoRef} className="logo" data-live="false" role="img" aria-label="간당간당볼">
               <span className="logo-base" aria-hidden>간당간당볼</span>
               <span className="logo-fill" aria-hidden>간당간당볼</span>
               <span className="logo-bar" aria-hidden />
             </span>
           </h1>
-          <p className="mt-4 text-sm text-ink-2">벽에 닿을 듯 말 듯! 힘을 모았다 뺐다 하며 미로를 빠져나가세요!</p>
+          <p className="mt-4 text-sm text-ink-2 max-sm:hidden">벽에 닿을 듯 말 듯! 힘을 모았다 뺐다 하며 미로를 빠져나가세요!</p>
         </div>
-        <div className="flex flex-wrap items-stretch gap-2">
+        <div className="flex flex-wrap items-stretch gap-2 max-sm:w-full">
         <button
           type="button"
           aria-pressed={musicOn}
@@ -1334,9 +1335,9 @@ export default function BallPass() {
           onClick={(e) => { toggleMusic(); e.currentTarget.blur(); }}
           className={`absolute right-3 top-3 rounded-xl border px-2.5 py-1.5 text-xs transition hover:border-cyan/60 sm:static sm:px-3 sm:py-2 sm:text-sm ${musicOn ? 'border-cyan/50 bg-cyan/10 text-ink' : 'border-line bg-panel text-ink-3'}`}
         >
-          {musicOn ? '♪ 음악 켜짐' : '♪ 음악 꺼짐'} <span className="font-mono text-[11px] text-ink-3">M</span>
+          ♪<span className="max-sm:hidden"> 음악</span> {musicOn ? '켜짐' : '꺼짐'} <span className="font-mono text-[11px] text-ink-3">M</span>
         </button>
-        <dl className="grid grid-cols-3 gap-2 text-center">
+        <dl className="grid grid-cols-3 gap-2 text-center max-sm:w-full">
           <Stat label="시간" en="TIME"><span ref={timeRef} className="text-amber">0.00초</span></Stat>
           <Stat label="최고" en="BEST">{best === null ? '—' : fmt(best)}</Stat>
           <Stat label="아웃" en="OUTS">{hud.tries}</Stat>
@@ -1346,9 +1347,9 @@ export default function BallPass() {
 
       <nav className="flex flex-wrap items-center gap-2" aria-label="스테이지 고르기">
         {(['practice', 'challenge'] as const).map((kind) => (
-          <div key={kind} className={`flex flex-wrap items-center gap-1.5 sm:gap-1 ${kind === 'challenge' ? 'sm:order-last sm:w-full' : ''}`}>
+          <div key={kind} className={`flex flex-wrap items-center gap-1 ${kind === 'challenge' ? 'order-last w-full' : ''}`}>
             <span className={`mr-0.5 text-xs ${kind === 'practice' ? 'text-lime' : 'text-amber'}`}>
-              {kind === 'practice' ? '익히기' : '도전'} <span className="font-mono text-[10px] opacity-70">{kind === 'practice' ? 'PRACTICE' : 'CHALLENGE'}</span>
+              {kind === 'practice' ? '익히기' : '도전'} <span className="font-mono text-[10px] opacity-70 max-sm:hidden">{kind === 'practice' ? 'PRACTICE' : 'CHALLENGE'}</span>
             </span>
             {LEVELS.map((lv, i) => lv.kind !== kind ? null : (
               <button
@@ -1358,15 +1359,15 @@ export default function BallPass() {
                 onClick={(e) => { restart(i); e.currentTarget.blur(); }}
                 onKeyDown={(e) => { if (e.code === 'Space') e.preventDefault(); }}
                 onKeyUp={(e) => { if (e.code === 'Space') e.preventDefault(); }}
-                className={`cursor-pointer rounded-full border px-3 py-1.5 text-sm transition hover:border-cyan/60 sm:px-2 sm:py-1 sm:text-[13px] ${i === hud.level ? 'border-cyan bg-cyan/10 text-ink' : 'border-line bg-panel text-ink-3 hover:text-ink'}`}
+                className={`cursor-pointer rounded-full border px-2 py-1 text-[13px] transition hover:border-cyan/60 ${i === hud.level ? 'border-cyan bg-cyan/10 text-ink' : 'border-line bg-panel text-ink-3 hover:text-ink'}`}
               >
-                {kind === 'practice' ? i + 1 : <>{i + 1 - PRACTICE_COUNT}<span className={i === hud.level ? '' : 'max-sm:sr-only'}>. {lv.name}</span></>}
+                {kind === 'practice' ? i + 1 : <>{i + 1 - PRACTICE_COUNT}<span className="max-sm:sr-only">. {lv.name}</span></>}
                 {hud.best[i] !== null && <span className="ml-1 text-lime">✓</span>}
               </button>
             ))}
           </div>
         ))}
-        <div className="ml-auto flex min-w-[220px] flex-1 items-center gap-2 sm:max-w-xs">
+        <div className="ml-auto flex min-w-[120px] flex-1 items-center gap-2 sm:min-w-[220px] sm:max-w-xs">
           <span className="font-mono text-[11px] text-ink-3">POWER</span>
           <div className="relative h-2.5 flex-1 overflow-hidden rounded-full bg-line">
             <div ref={gaugeRef} className="absolute inset-0 origin-left rounded-full bg-gradient-to-r from-cyan via-lime to-rose" style={{ transform: 'scaleX(0)' }} />
@@ -1417,7 +1418,7 @@ export default function BallPass() {
         <div ref={upPadRef} className="flex flex-col gap-2">
           <PadButton label="위로 힘 SPACE" {...pad('up')} big>▲ 힘<small>SPACE</small></PadButton>
           {/* 힘을 주지 않고 출발만 시킨다 (익히기 3처럼 내려가며 시작할 때) */}
-          <PadButton label="힘 없이 아래로 출발 S" {...pad('down')} height="h-11" row>▼ 출발<small>S</small></PadButton>
+          <PadButton label="힘 없이 아래로 출발 S" {...pad('down')} height="h-10 sm:h-11" row>▼ 출발<small>S</small></PadButton>
         </div>
         <PadButton label="오른쪽 D" {...pad('right')} height="h-full">▶<small>D</small></PadButton>
       </div>
@@ -1431,14 +1432,14 @@ export default function BallPass() {
 
 function Stat({ label, en, children }: { label: string; en: string; children: ReactNode }) {
   return (
-    <div className="min-w-[88px] rounded-xl border border-line bg-panel px-3 py-2">
+    <div className="rounded-xl border border-line bg-panel px-2 py-1 sm:min-w-[88px] sm:px-3 sm:py-2">
       <dt className="text-[11px] text-ink-3">{label} <span className="font-mono">{en}</span></dt>
-      <dd className="mt-1 font-mono text-xl tabular-nums">{children}</dd>
+      <dd className="whitespace-nowrap font-mono text-lg tabular-nums sm:mt-1 sm:text-xl">{children}</dd>
     </div>
   );
 }
 
-function PadButton({ label, pad, big, row, height = 'h-20', children, ...on }: {
+function PadButton({ label, pad, big, row, height = 'h-16 sm:h-20', children, ...on }: {
   label: string;
   pad: Dir;
   big?: boolean;
