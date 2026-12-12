@@ -1,4 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "nextjs"
+  "framework": "nextjs",
+  "redirects": [
+    { "source": "/:path*", "has": [{ "type": "host", "value": "gandangball.vercel.app" }], "destination": "https://solarbang.kr/ball/:path*", "permanent": false },
+    { "source": "/:path*", "has": [{ "type": "host", "value": "k-ballpass.vercel.app" }], "destination": "https://solarbang.kr/ball/:path*", "permanent": false }
+  ]
 }
