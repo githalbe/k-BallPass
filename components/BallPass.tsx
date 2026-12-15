@@ -4,6 +4,7 @@ import {
   useCallback, useEffect, useRef, useState,
   type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode,
 } from 'react';
+import Ranking, { RankLine, useRanking, type Run } from './Ranking';
 import { SuspenseMusic } from './suspenseMusic';
 
 /* ---------------------------------------------------------------
@@ -72,6 +73,7 @@ interface Mover {
 interface Plate { x: number; y: number; w: number; amp: number; period: number; phase?: number } // x 는 오가는 길의 가운데, y 는 윗면
 
 interface Level {
+  id: string; // 랭킹 표의 이름표. 바꾸면 그 스테이지 랭킹이 새로 시작된다 (길을 크게 고쳤을 때만 바꾼다)
   name: string;
   en: string;
   kind: 'practice' | 'challenge';
@@ -126,7 +128,7 @@ const CAVE_MID: [number, number][] = [
 const LEVELS: Level[] = [
   // ---- 익히기: 사용자가 그린 네 가지 꺾인 통로. 통로를 넓게(약 150) 잡아 한 가지 동작만 익힌다 ----
   {
-    name: '익히기 1', en: 'UP & LEFT', kind: 'practice',
+    id: 'up-left', name: '익히기 1', en: 'UP & LEFT', kind: 'practice',
     tip: '스페이스를 꾹 눌러 올라간 뒤, A 로 왼쪽 출구로!',
     hint: [300, 450], start: [635, 515], goal: [200, 195], zone: [150, 125, 100, 140],
     walls: [
@@ -137,7 +139,7 @@ const LEVELS: Level[] = [
     ],
   },
   {
-    name: '익히기 2', en: 'CURVE RIGHT', kind: 'practice',
+    id: 'curve-right', name: '익히기 2', en: 'CURVE RIGHT', kind: 'practice',
     tip: '위로 올라가다가 D 로 둥근 길을 따라 오른쪽으로!',
     hint: [740, 450], start: [455, 515], goal: [870, 185], zone: [820, 115, 100, 140],
     walls: [
@@ -150,7 +152,7 @@ const LEVELS: Level[] = [
     ],
   },
   {
-    name: '익히기 3', en: 'DOWN & LEFT', kind: 'practice',
+    id: 'down-left', name: '익히기 3', en: 'DOWN & LEFT', kind: 'practice',
     tip: '↓ 키(S · ▼ 출발)로 내려가요 · 바닥 전에 스페이스로 멈추고 A 로 왼쪽!',
     // 쉽게: 내려가는 길을 짧게(떨어지는 속도가 덜 붙게), 통로를 넓게(200 · 아래 통로 높이 230)
     hint: [420, 470], start: [620, 150], goal: [140, 455], zone: [90, 345, 100, 220],
@@ -163,7 +165,7 @@ const LEVELS: Level[] = [
   },
   {
     // 사용자가 그린 T 모양 도면: 아래 왼쪽 S 에서 올라가 ①②③④ 를 차례로 먹고, 칸막이 오른쪽 아래 출구로 내려온다
-    name: '익히기 4', en: 'T ROOM', kind: 'practice',
+    id: 't-room', name: '익히기 4', en: 'T ROOM', kind: 'practice',
     tip: '초록 판 위에서는 쉴 수 있어요! ①→④ 차례로 먹고 아래 출구로',
     hint: [490, 300], start: [391, 497], goal: [568, 558], zone: [486, 525, 164, 66], reach: 36,
     dots: [[467, 105], [158, 134], [832, 128], [476, 345]],
@@ -182,7 +184,7 @@ const LEVELS: Level[] = [
   },
   // ---- 도전 ----
   {
-    name: '첫 탈출', en: 'FIRST ESCAPE', kind: 'challenge', tip: '스페이스 꾹 → 위로 · A ← · → D', hint: [392, 410],
+    id: 'first-escape', name: '첫 탈출', en: 'FIRST ESCAPE', kind: 'challenge', tip: '스페이스 꾹 → 위로 · A ← · → D', hint: [392, 410],
     start: [756, 505], goal: [95, 157], zone: [50, 92, 90, 130], // 출구 틈을 빠져나오는 순간 성공
     walls: [
       [145, 52, 891, 52], // 위쪽 벽
@@ -198,7 +200,7 @@ const LEVELS: Level[] = [
     ],
   },
   {
-    name: '기둥 숲', en: 'PILLARS', kind: 'challenge', tip: '스페이스 꾹 → 위로 · A ← · → D', hint: [500, 470],
+    id: 'pillars', name: '기둥 숲', en: 'PILLARS', kind: 'challenge', tip: '스페이스 꾹 → 위로 · A ← · → D', hint: [500, 470],
     start: [845, 525], goal: [52, 495], zone: [10, 420, 85, 150],
     walls: [
       [100, 30, 900, 30],
@@ -213,7 +215,7 @@ const LEVELS: Level[] = [
   },
   {
     // 세 줄: 아래에서 오른쪽 → 가운데에서 왼쪽 → 위에서 오른쪽 출구. 줄 높이 약 173, 꺾는 곳 폭 220
-    name: '지그재그', en: 'ZIGZAG', kind: 'challenge', tip: '스페이스 꾹 → 위로 · A ← · → D', hint: [440, 300],
+    id: 'zigzag', name: '지그재그', en: 'ZIGZAG', kind: 'challenge', tip: '스페이스 꾹 → 위로 · A ← · → D', hint: [440, 300],
     start: [150, 490], goal: [880, 126], zone: [825, 42, 110, 169],
     walls: [
       [60, 40, 820, 40], // 천장
@@ -226,7 +228,7 @@ const LEVELS: Level[] = [
   },
   {
     // 사용자가 그린 도면: 아래 S 에서 출발해 ①②③ 을 차례로 먹고 오른쪽 출구로
-    name: '숫자 먹기', en: 'NUMBERS', kind: 'challenge',
+    id: 'numbers', name: '숫자 먹기', en: 'NUMBERS', kind: 'challenge',
     tip: '①→②→③ 차례로 먹고 출구로! 장애물에도 닿으면 아웃',
     hint: [450, 455], start: [175, 530], goal: [845, 395], zone: [770, 335, 150, 120],
     dots: [[211, 131], [427, 270], [667, 485]],
@@ -250,7 +252,7 @@ const LEVELS: Level[] = [
   },
   {
     // 가운데 선반을 위로 돌아 내려온 뒤, 막다른 아래 통로의 ④ 를 먹고 되돌아 나온다
-    name: '숫자 먹기 2', en: 'NUMBERS II', kind: 'challenge',
+    id: 'numbers-ii', name: '숫자 먹기 2', en: 'NUMBERS II', kind: 'challenge',
     tip: '①부터 ⑤까지 차례로 먹고 출구로! 장애물 2개 조심',
     hint: [440, 335], start: [145, 515], goal: [875, 300], zone: [825, 230, 110, 140],
     dots: [[145, 110], [330, 190], [735, 110], [330, 430], [735, 495]],
@@ -268,7 +270,7 @@ const LEVELS: Level[] = [
   },
   {
     // 세 층을 올라가는 길목마다 장애물이 위아래로 움직인다. 비켜난 쪽으로 지나간다
-    name: '움직이는 장애물', en: 'MOVING BLOCKS', kind: 'challenge',
+    id: 'moving-blocks', name: '움직이는 장애물', en: 'MOVING BLOCKS', kind: 'challenge',
     tip: '장애물이 비켜날 때 지나가세요! ①부터 ④까지 차례로',
     hint: [440, 300], start: [125, 500], goal: [875, 126], zone: [825, 40, 110, 173],
     dots: [[735, 474], [600, 300], [150, 300], [330, 126]],
@@ -288,7 +290,7 @@ const LEVELS: Level[] = [
   },
   {
     // 둥근 방 두 개. 왼쪽 행성을 한 바퀴 돌아 보라색 문으로 들어가면 오른쪽 방으로 순간 이동한다
-    name: '행성 워프', en: 'PLANET WARP', kind: 'challenge',
+    id: 'planet-warp', name: '행성 워프', en: 'PLANET WARP', kind: 'challenge',
     tip: '행성을 빙 돌아 보라색 문으로! 다른 우주로 순간 이동해요',
     hint: [480, 300], start: [195, 462], goal: [715, 300], goalR: 40, space: true,
     warp: { from: [303, 452], to: [775, 140] },
@@ -305,7 +307,7 @@ const LEVELS: Level[] = [
   },
   {
     // 시작 전에는 동굴이 다 보이고, 출발하면 어두워진다. 위 통로 → 오른쪽 → 아래 통로로 돌아 나온다
-    name: '어둠의 동굴', en: 'DARK CAVE', kind: 'challenge',
+    id: 'dark-cave', name: '어둠의 동굴', en: 'DARK CAVE', kind: 'challenge',
     tip: '출발하면 어두워져요! 길을 외우고, 등불로 다시 밝히세요',
     hint: [480, 305], start: [150, 190], goal: [50, 470], zone: [8, 392, 74, 156],
     lamps: [[420, 110], [700, 180], [815, 440], [430, 388]],
@@ -317,7 +319,7 @@ const LEVELS: Level[] = [
   },
   {
     // 그린 도면: 판에 올라타 연료를 채우고, 타는 순간 나타나는 다음 판으로 옮겨 타며 위로 올라간다
-    name: '움직이는 판', en: 'MOVING PLATES', kind: 'challenge',
+    id: 'moving-plates', name: '움직이는 판', en: 'MOVING PLATES', kind: 'challenge',
     fuel: true, tip: '움직이는 판에 올라타 연료를 채우며, ①~⑤ 를 먹고 위로!',
     hint: [480, 235], start: [461, 535], goal: [880, 108], zone: [831, 50, 100, 116],
     reach: 42,
@@ -342,7 +344,7 @@ const LEVELS: Level[] = [
   },
   {
     // 여섯 칸을 뱀처럼 돈다. 칸마다 물감 통으로 색을 바꾸고, 엉뚱한 색에 닿으면 다시 칠해야 한다
-    name: '색깔 문', en: 'COLOR DOORS', kind: 'challenge',
+    id: 'color-doors', name: '색깔 문', en: 'COLOR DOORS', kind: 'challenge',
     tip: '물감에 닿으면 공 색이 바뀌어요. 같은 색 문만 통과!',
     hint: [450, 300], start: [190, 515], goal: [893, 165], zone: [843, 95, 100, 140],
     paint: {
@@ -483,6 +485,11 @@ export default function BallPass() {
   const fsRef = useRef(1); // 좁은 화면에서 캔버스 글자를 키우는 배율
   const [hud, setHud] = useState<Hud>({ level: 0, phase: 'ready', time: 0, tries: 0, best: LEVELS.map(() => null), newBest: false });
 
+  const [run, setRun] = useState<Run | null>(null); // 방금 탈출한 판. 랭킹에 올린다
+  const ranking = useRanking(LEVELS[hud.level].id, run);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const rankRef = useRef<HTMLDivElement>(null);
+
   const musicRef = useRef<SuspenseMusic | null>(null);
   const [musicOn, setMusicOn] = useState(true);
 
@@ -555,6 +562,8 @@ export default function BallPass() {
       try { localStorage.setItem(BEST_KEY, JSON.stringify(bestRef.current)); } catch { /* 저장 못 해도 게임은 계속 */ }
     }
     syncHud(newBest);
+    // 화면에 보이는 시간(0.01초 단위) 그대로 올린다
+    setRun({ stage: LEVELS[s.level].id, ms: Math.round(Number(s.elapsed.toFixed(2)) * 1000) });
   }, [syncHud]);
 
   const step = useCallback((dt: number) => {
@@ -1242,6 +1251,7 @@ export default function BallPass() {
           : code === 'KeyD' || code === 'ArrowRight' ? 'right'
             : code === 'KeyS' || code === 'ArrowDown' ? 'down' : null;
     const down = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-ranking]')) return; // 랭킹에 이름을 적는 중
       const phase = st.current.phase;
       if (e.code === 'KeyR' || (e.code === 'Enter' && phase === 'crash')) { e.preventDefault(); restart(); return; }
       if ((e.code === 'Enter' || e.code === 'KeyN') && phase === 'clear') { e.preventDefault(); nextLevel(); return; }
@@ -1255,7 +1265,7 @@ export default function BallPass() {
     const up = (e: KeyboardEvent) => {
       const k = map(e.code);
       if (!k) return;
-      e.preventDefault();
+      if (!(e.target instanceof Element && e.target.closest('[data-ranking]'))) e.preventDefault();
       setKey(k, false);
     };
     const blur = () => { const s = st.current; s.holdUp = s.holdLeft = s.holdRight = false; };
@@ -1337,6 +1347,13 @@ export default function BallPass() {
         >
           ♪<span className="max-sm:hidden"> 음악</span> {musicOn ? '켜짐' : '꺼짐'} <span className="font-mono text-[11px] text-ink-3">M</span>
         </button>
+        <button
+          type="button"
+          onClick={(e) => { rankRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); e.currentTarget.blur(); }}
+          className="rounded-xl border border-line bg-panel px-3 py-2 text-sm text-ink-2 transition hover:border-cyan/60 hover:text-ink max-sm:hidden"
+        >
+          🏆 랭킹
+        </button>
         <dl className="grid grid-cols-3 gap-2 text-center max-sm:w-full">
           <Stat label="시간" en="TIME"><span ref={timeRef} className="text-amber">0.00초</span></Stat>
           <Stat label="최고" en="BEST">{best === null ? '—' : fmt(best)}</Stat>
@@ -1383,8 +1400,8 @@ export default function BallPass() {
           aria-label="게임 화면: 스페이스바로 위로 힘을 주고 A, D 로 좌우로 움직여 출구까지 가세요"
         />
         {overlay && (
-          <div className="absolute inset-0 grid place-items-center bg-ground/70 p-3 backdrop-blur-[2px]">
-            <div className="w-full max-w-xs rounded-2xl border border-line bg-panel/95 p-4 text-center sm:max-w-sm sm:p-6">
+          <div className="absolute inset-0 grid place-items-center bg-ground/70 p-1.5 sm:p-3 backdrop-blur-[2px]">
+            <div className="w-full max-w-xs rounded-2xl border border-line bg-panel/95 px-4 py-2 text-center sm:max-w-sm sm:p-6">
               {hud.phase === 'crash' ? (
                 <>
                   <p className="font-display text-3xl text-rose sm:text-5xl">GAME OUT</p>
@@ -1399,13 +1416,14 @@ export default function BallPass() {
                   <p className="font-display text-3xl text-lime sm:text-5xl">탈출 성공!</p>
                   <p className="mt-1 font-mono text-2xl text-amber tabular-nums sm:mt-2">{fmt(hud.time)}</p>
                   <p className="mt-1 text-sm text-ink-2">{hud.newBest ? '🎉 새 최고 기록! NEW BEST' : `최고 기록 ${fmt(best ?? hud.time)}`}</p>
-                  <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-5">
+                  <div className="mt-2 grid grid-cols-2 gap-2 sm:mt-5">
                     <button type="button" onClick={() => restart()} className="rounded-xl border border-line px-3 py-2.5 text-sm text-ink-2 transition hover:text-ink">다시 R</button>
                     <button type="button" onClick={nextLevel} className="rounded-xl bg-gradient-to-r from-cyan via-lime to-amber px-3 py-2.5 font-display text-ground transition hover:brightness-110 active:scale-[0.98]">
                       {lastLevel ? '처음부터' : hud.level === PRACTICE_COUNT - 1 ? '도전 시작!' : '다음 스테이지'}
                     </button>
                   </div>
-                  <p className="mt-2 text-xs text-ink-3">Enter · N</p>
+                  <RankLine ranking={ranking} run={run} onNeedName={() => nameRef.current?.focus()} />
+                  <p className="mt-2 text-xs text-ink-3 max-sm:hidden">Enter · N</p>
                 </>
               )}
             </div>
@@ -1421,6 +1439,10 @@ export default function BallPass() {
           <PadButton label="힘 없이 아래로 출발 S" {...pad('down')} height="h-10 sm:h-11" row>▼ 출발<small>S</small></PadButton>
         </div>
         <PadButton label="오른쪽 D" {...pad('right')} height="h-full">▶<small>D</small></PadButton>
+      </div>
+
+      <div ref={rankRef}>
+        <Ranking ranking={ranking} title={LEVELS[hud.level].name} nameRef={nameRef} />
       </div>
 
       <footer className="mt-auto pt-2 text-center text-xs text-ink-3">
