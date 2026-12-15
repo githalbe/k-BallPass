@@ -1447,6 +1447,10 @@ export default function BallPass() {
 
       <footer className="mt-auto pt-2 text-center text-xs text-ink-3">
         스페이스바(↑, W) 누르고 있기: 위로 미는 힘이 차오름 · 떼기: 힘이 빠지며 내려감 · A / D: 왼쪽 / 오른쪽 · ↓ / S: 힘 없이 출발 · R: 다시 · M: 음악
+        <p className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1">
+          <span>기획 / Planning : goohalbe@gmail.com</span>
+          <span>개발 / Development : Claude</span>
+        </p>
       </footer>
     </main>
   );
